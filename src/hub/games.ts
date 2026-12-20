@@ -38,10 +38,32 @@ const loomsong = makeStore('loomsong.');
 const simmer = makeStore('simmer.');
 const gleam = makeStore('gleam.');
 const lull = makeStore('lull.');
+const menagerie = makeStore('menagerie.');
 const trestle = makeStore('trestle.');
 const tidings = makeStore('tidings.');
 
 export const GAMES: GameCard[] = [
+  {
+    path: './menagerie/',
+    title: 'Menagerie',
+    tag: 'Idle creature breeder',
+    pitch: 'A floating island that grows while you are away. Hatch odd little creatures, settle them on tiles that suit them, splice two into a hybrid egg with shown odds, and send teams on expeditions to meet new families. Every species gets a name in the island’s own script.',
+    accent: '#ff9fb8',
+    best: () => {
+      const c = menagerie.load<{ species: number; creatures: number; island: string } | null>('card', null);
+      return c ? `${c.island}: ${c.species} species · ${c.creatures} creatures` : null;
+    },
+    thumb: `<svg viewBox="0 0 76 76"><defs><linearGradient id="mnsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1f52"/><stop offset="1" stop-color="#f29a8e"/></linearGradient></defs>
+      <rect width="76" height="76" fill="url(#mnsky)"/>
+      <circle cx="14" cy="12" r="1" fill="#fff"/><circle cx="60" cy="9" r="1" fill="#fff"/><circle cx="44" cy="16" r="0.8" fill="#fff"/>
+      <path d="M16 44L38 52L60 44L52 60L38 72L24 60Z" fill="#5a3a5e"/>
+      <path d="M16 44L27 37L38 41L49 37L60 44L38 52Z" fill="#7fd26a"/>
+      <path d="M27 37L38 41L49 37L38 33Z" fill="#4fc6dc"/>
+      <ellipse cx="38" cy="36" rx="9" ry="7.5" fill="#ffcf5a"/>
+      <circle cx="35" cy="35" r="1.6" fill="#2a1f52"/><circle cx="41.5" cy="35" r="1.6" fill="#2a1f52"/>
+      <path d="M31 31C26 25 22 30 27 34Z" fill="#a9d8ff"/>
+      <path d="M38 28.5C38 25 41 23 43 23" stroke="#5ccf7a" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
+  },
   {
     path: './tidings/',
     title: 'Tidings',
@@ -527,9 +549,9 @@ export const GAMES: GameCard[] = [
 export const KINDS: Record<string, string[]> = {
   Puzzle: ['trestle', 'gleam', 'triad', 'unspoken', 'grove', 'quarry', 'ninefold', 'summit'],
   Action: ['loomsong', 'sungrazer', 'afterglow', 'nightline', 'hexhold'],
-  Strategy: ['tidings', 'simmer', 'brink', 'kitbag', 'glyph', 'telegraph', 'rewild', 'hexhold', 'summit'],
+  Strategy: ['menagerie', 'tidings', 'simmer', 'brink', 'kitbag', 'glyph', 'telegraph', 'rewild', 'hexhold', 'summit'],
   Story: ['tidings', 'lastlight', 'lantern', 'delve', 'unspoken'],
-  Calm: ['lull', 'simmer', 'grove', 'ninefold'],
+  Calm: ['menagerie', 'lull', 'simmer', 'grove', 'ninefold'],
 };
 
 export interface DailyLink {

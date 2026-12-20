@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b1631" />
+    <title>Menagerie art gallery</title>
+    <style>
+      html, body { margin: 0; background: #1b1631; color: #efe6ff; font: 14px/1.35 system-ui, sans-serif; }
+      body { padding-bottom: 40px; }
+      h2 { font-size: 15px; margin: 18px 10px 6px; color: #ffd58a; font-weight: 600; }
+      h3 { font-size: 12px; margin: 10px 10px 2px; color: #b9a8e8; font-weight: 500; text-transform: capitalize; }
+      .row { display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 6px; }
+      .row canvas { justify-self: center; }
+      .tag { font-size: 10px; color: #9b8cc8; text-align: center; margin-top: -4px; }
+      .wide { display: block; margin: 0 auto; touch-action: manipulation; }
+      #perf { position: fixed; top: 6px; left: 6px; background: rgba(0,0,0,0.55); padding: 4px 8px; border-radius: 8px; font: 12px monospace; z-index: 3; }
+      .cell { display: flex; flex-direction: column; align-items: center; }
+      a { color: #ffd58a; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="../src/menagerie/gallery.ts"></script>
+  </body>
+</html>

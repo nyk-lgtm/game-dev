@@ -51,6 +51,7 @@ export default defineConfig({
         lull: resolve(__dirname, 'lull/index.html'),
         trestle: resolve(__dirname, 'trestle/index.html'),
         tidings: resolve(__dirname, 'tidings/index.html'),
+        menagerie: resolve(__dirname, 'menagerie/index.html'),
       },
     },
   },
