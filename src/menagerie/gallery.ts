@@ -1,77 +1,50 @@
+import * as THREE from 'three';
 import { Rng } from '../shared/rng';
 import { rarityOf } from './core/genome';
-import { makeTiles } from './core/island';
-import { ELEMENTS, FAMILIES, PART_SLOTS, RARITIES, TRAITS, type Family, type Genome, type Rarity, type Tile } from './core/types';
-import { creaturePortrait, drawCreature, drawEgg, drawHatchBurst, drawIsland, drawTileGlow, makeIslandLayout, RARITY_STYLE } from './render';
+import { ELEMENTS, FAMILIES, PART_SLOTS, RARITIES, TRAITS, type Family, type Genome, type Rarity } from './core/types';
+import { RARITY_STYLE } from './render/palette';
+import type { CreatureRig, EggRig, RigState } from './three/api';
+import { buildCreature, buildEgg, createShowcase, eggPortrait, portrait } from './three/creature';
+import { lathe, Builder } from './three/creature-geo';
+import { creatureMaterials, creatureUniforms } from './three/creature-mat';
 
 const q = new URLSearchParams(location.search);
 const seed = Number(q.get('seed') ?? 1) >>> 0;
+const onlyFam = q.get('fam') as Family | null;
 const root = document.getElementById('root')!;
+const W = Math.min(innerWidth, 430);
 
-/** a random genome; rarity-ish extras by chance */
 function randomGenome(rng: Rng, family?: Family): Genome {
   const hue = rng.int(0, 359);
   const fam = family ?? rng.pick(FAMILIES);
-  const chimera = rng.next() < 0.12 ? rng.pick(FAMILIES.filter((f) => f !== fam)) : undefined;
-  const nGenes = rng.int(1, 4);
+  const nGenes = rng.int(1, 3);
   const traits = rng.shuffle([...TRAITS]).slice(0, nGenes);
   return {
     family: fam,
-    chimera,
     element: rng.pick(ELEMENTS),
     parts: {
       head: rng.int(0, 5), body: rng.int(0, 5), limbs: rng.int(0, 5), tail: rng.int(0, 5), crest: rng.int(0, 5), pattern: rng.int(0, 5),
       hue, hue2: (hue + rng.int(90, 270)) % 360,
     },
-    genes: traits.map((trait) => ({ trait, tier: Math.min(5, 1 + Math.floor(rng.next() ** 2.5 * 5)) })),
-    mutations: rng.next() < 0.2 ? rng.int(1, 3) : 0,
-    marking: rng.next() < 0.15 ? rng.int(1, 3) : 0,
+    genes: traits.map((trait) => ({ trait, tier: 1 })),
+    mutations: 0,
+    marking: 0,
   };
 }
 
-interface Anim {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  w: number;
-  h: number;
-  draw(t: number): void;
-  visible: boolean;
-  tap?(x: number, y: number, t: number): void;
-}
-
-const anims: Anim[] = [];
-const io = new IntersectionObserver((es) => {
-  for (const e of es) {
-    const a = anims.find((x) => x.canvas === e.target);
-    if (a) a.visible = e.isIntersecting;
-  }
-});
-
-function animCanvas(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, t: number) => void, parent: HTMLElement = root): Anim {
-  const c = document.createElement('canvas');
-  const dpr = devicePixelRatio || 1;
-  c.width = Math.round(w * dpr);
-  c.height = Math.round(h * dpr);
-  c.style.width = `${w}px`;
-  c.style.height = `${h}px`;
-  c.className = 'wide';
-  parent.appendChild(c);
-  const ctx = c.getContext('2d')!;
-  const a: Anim = {
-    canvas: c, ctx, w, h, visible: true,
-    draw(t) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      draw(ctx, t);
-    },
+/** genes and mutations that land on a rarity */
+function withRarity(g: Genome, r: Rarity): Genome {
+  const out: Genome = { ...g, parts: { ...g.parts }, genes: [] };
+  const set = (tiers: number[], muts: number) => {
+    out.genes = tiers.map((tier, i) => ({ trait: TRAITS[i], tier }));
+    out.mutations = muts;
   };
-  c.addEventListener('pointerdown', (e) => {
-    const r = c.getBoundingClientRect();
-    a.tap?.(e.clientX - r.left, e.clientY - r.top, performance.now() / 1000);
-  });
-  anims.push(a);
-  io.observe(c);
-  return a;
+  if (r === 'common') set([1], 0);
+  else if (r === 'uncommon') set([2, 2], 0);
+  else if (r === 'rare') set([2, 2, 3], 0);
+  else if (r === 'epic') set([3, 3, 4], 2);
+  else set([5, 3], 1);
+  return out;
 }
 
 function heading(text: string, tag = 'h2'): void {
@@ -80,200 +53,328 @@ function heading(text: string, tag = 'h2'): void {
   root.appendChild(h);
 }
 
-const W = Math.min(innerWidth, 420);
+// ---------------------------------------------------------------- lazy portraits
 
-function islandScene(tiles: Tile[], creatures: Genome[], h: number, perf = false): Anim {
-  const pokes = new Map<number, number>();
-  const a = animCanvas(W, h, (ctx, t) => {
-    const L = makeIslandLayout(tiles, W, h, perf ? 40 : 16, h - 10);
-    const what = q.get('what');
-    const t0 = performance.now();
-    if (what !== 'creatures' && what !== 'none') drawIsland(ctx, tiles, L, t, W, h);
-    const t1 = performance.now();
-    if (!perf) drawTileGlow(ctx, L, 1, '#ffe27a', t);
-    const spots = tiles.map((tl, i) => ({ tl, i })).filter((o) => o.tl.owned);
-    const placed = creatures.map((g, k) => {
-      const o = spots[k % spots.length];
-      const c = L.centres[o.i];
-      const extra = k >= spots.length ? (k - spots.length + 1) * 0.3 : 0;
-      return { g, k, x: c.x + extra * L.size, y: c.y + L.size * 0.25 * L.sq + extra * L.size * 0.2 };
-    });
-    placed.sort((p1, p2) => p1.y - p2.y);
-    if (what !== 'island' && what !== 'none')
-      for (const p of placed) {
-        const pk = pokes.get(p.k);
-        drawCreature(ctx, p.g, p.x, p.y, L.size * 1.25, t, { seedId: p.k, facing: p.k % 3 ? 1 : -1, poke: pk === undefined ? undefined : t - pk });
-      }
-    if (perf) (window as unknown as { __js: unknown }).__js = { island: t1 - t0, creatures: performance.now() - t1 };
-    a.tap = (x, y, now) => {
-      let best = -1, bd = 1e9;
-      for (const p of placed) {
-        const d = Math.hypot(p.x - x, p.y - L.size * 0.5 - y);
-        if (d < bd) { bd = d; best = p.k; }
-      }
-      if (best >= 0 && bd < L.size * 1.2) pokes.set(best, now);
-    };
-  });
-  return a;
+const timings: number[] = [];
+const io = new IntersectionObserver(
+  (es) => {
+    for (const e of es) {
+      if (!e.isIntersecting) continue;
+      const img = e.target as HTMLImageElement & { make?: () => string };
+      io.unobserve(img);
+      const t0 = performance.now();
+      img.src = img.make!();
+      timings.push(performance.now() - t0);
+      perf();
+    }
+  },
+  { rootMargin: '200px' },
+);
+
+function cell(parent: HTMLElement, make: () => string, label: string, px: number, color?: string): void {
+  const c = document.createElement('div');
+  c.className = 'cell';
+  const img = document.createElement('img') as HTMLImageElement & { make?: () => string };
+  img.width = px;
+  img.height = px;
+  img.make = make;
+  io.observe(img);
+  c.appendChild(img);
+  const t = document.createElement('div');
+  t.className = 'tag';
+  t.textContent = label;
+  if (color) t.style.color = color;
+  c.appendChild(t);
+  parent.appendChild(c);
 }
 
-function perfMode(): void {
-  document.body.style.padding = '0';
-  const rng = new Rng(seed);
-  const tiles = makeTiles(seed, 'moss').map((t) => ({ ...t, owned: true }));
-  const creatures = Array.from({ length: 40 }, () => randomGenome(rng));
-  const h = innerHeight;
-  islandScene(tiles, creatures, h, true);
-  const box = document.createElement('div');
-  box.id = 'perf';
-  document.body.appendChild(box);
-  const times: number[] = [];
-  let last = performance.now();
-  const tick = (now: number) => {
-    times.push(now - last);
+function grid(cols: number): HTMLElement {
+  const g = document.createElement('div');
+  g.className = 'grid';
+  g.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  root.appendChild(g);
+  return g;
+}
+
+const perfBox = document.createElement('div');
+perfBox.id = 'perf';
+document.body.appendChild(perfBox);
+const info: Record<string, unknown> = {};
+(window as unknown as { __info: unknown }).__info = info;
+function perf(): void {
+  const n = timings.length;
+  const sorted = [...timings].sort((a, b) => a - b);
+  const warm = sorted.slice(0, Math.max(1, Math.floor(n * 0.9)));
+  info.portraits = n;
+  info.portraitMedian = sorted[Math.floor(n / 2)] ?? 0;
+  info.portraitMean = warm.reduce((s, v) => s + v, 0) / warm.length;
+  perfBox.textContent = `${n} portraits · median ${(info.portraitMedian as number).toFixed(1)} ms` + (info.fps ? ` · stage ${(info.fps as number).toFixed(0)} fps` : '');
+}
+
+// ---------------------------------------------------------------- live stage
+
+const SHADOW_V = 'varying vec2 vUv; void main(){ vUv = uv*2.0-1.0; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+const SHADOW_F = 'varying vec2 vUv; void main(){ float a = smoothstep(1.0,0.0,length(vUv)); gl_FragColor = vec4(0.1,0.08,0.2,a*a*0.4); }';
+
+function liveStage(): void {
+  heading('Live stage: tap a creature to poke it');
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  root.appendChild(bar);
+  const canvas = document.createElement('canvas');
+  canvas.className = 'stage';
+  const H = Math.round(W * 1.15);
+  canvas.style.width = `${W}px`;
+  canvas.style.height = `${H}px`;
+  root.appendChild(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 50);
+  cam.position.set(0, 6.4, 7.6);
+  cam.lookAt(0, 0.3, 0.25);
+  // a grassy disc to stand on
+  const b = new Builder();
+  b.add(lathe([[0.0001, -0.3], [2.5, -0.3], [2.65, -0.15], [2.6, 0], [0.0001, 0]], 40), new THREE.Matrix4(), new THREE.Color().setStyle('#8fd07a'), 0, { gloss: 0.15, soft: 1 });
+  const ground = new THREE.Mesh(b.build(), creatureMaterials(creatureUniforms()));
+  scene.add(ground);
+  const shadowMat = new THREE.ShaderMaterial({ vertexShader: SHADOW_V, fragmentShader: SHADOW_F, transparent: true, depthWrite: false });
+  const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+
+  const rng = new Rng(seed * 31 + 7);
+  const fams = [...FAMILIES];
+  const spots: [number, number][] = [[-1.6, -0.9], [-0.55, -1.0], [0.55, -0.95], [1.6, -0.85], [-1.6, 0.6], [-0.55, 0.55], [0.55, 0.6], [1.6, 0.55]];
+  const rigs: { rig: CreatureRig; x: number; z: number; poke?: number; g: Genome }[] = [];
+  let mode: 'idle' | 'walk' | 'held' | 'sleepy' = 'idle';
+  let facing = 0;
+  const all = () => [...rigs];
+  const build = () => {
+    for (const r of rigs) {
+      scene.remove(r.rig.root);
+      r.rig.dispose();
+    }
+    rigs.length = 0;
+    fams.forEach((f, i) => {
+      const g = randomGenome(rng, f);
+      const rig = buildCreature(g);
+      const [x, z] = spots[i];
+      rig.root.position.set(x, 0, z);
+      scene.add(rig.root);
+      const sh = new THREE.Mesh(shadowGeo, shadowMat);
+      sh.scale.setScalar(0.9);
+      sh.position.y = 0.005;
+      rig.root.add(sh);
+      rigs.push({ rig, x, z, g });
+    });
+    const eggs = [0, 0.4, 0.75, 0.97];
+    eggRigs.forEach((e) => {
+      scene.remove(e.root);
+      e.dispose();
+    });
+    eggRigs.length = 0;
+    eggs.forEach((c, i) => {
+      const e = buildEgg(randomGenome(rng));
+      e.root.scale.setScalar(0.62);
+      e.root.position.set(-1.35 + i * 0.9, 0, 1.75);
+      (e.root as THREE.Object3D & { crack?: number }).userData.crack = c;
+      scene.add(e.root);
+      eggRigs.push(e);
+    });
+    info.draws = undefined;
+  };
+  const eggRigs: EggRig[] = [];
+  build();
+  const btn = (label: string, fn: () => void) => {
+    const x = document.createElement('button');
+    x.textContent = label;
+    x.onclick = fn;
+    bar.appendChild(x);
+  };
+  btn('Idle', () => (mode = 'idle'));
+  btn('Walk', () => (mode = 'walk'));
+  btn('Held', () => (mode = 'held'));
+  btn('Sleepy', () => (mode = 'sleepy'));
+  btn('Poke', () => all().forEach((r) => (r.poke = performance.now() / 1000)));
+  btn('Turn', () => (facing = facing === 0 ? 1 : facing === 1 ? -1 : 0));
+  btn('New', build);
+  (window as unknown as { __stage: unknown }).__stage = { set: (m: typeof mode, f = 0) => ((mode = m), (facing = f)), poke: () => all().forEach((r) => (r.poke = performance.now() / 1000)), rigs, renderer };
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    let best: (typeof rigs)[number] | null = null, bd = 60;
+    const v = new THREE.Vector3();
+    for (const r of rigs) {
+      v.set(r.x, r.rig.height * 0.5, r.z).project(cam);
+      const d = Math.hypot((v.x * 0.5 + 0.5) * W - px, (0.5 - v.y * 0.5) * H - py);
+      if (d < bd) {
+        bd = d;
+        best = r;
+      }
+    }
+    if (best) best.poke = performance.now() / 1000;
+  });
+  const st: RigState = { walk: 0, held: false, sleepy: false, facing: 0 };
+  let last = performance.now() / 1000;
+  const frames: number[] = [];
+  const tick = () => {
+    const now = performance.now() / 1000;
+    const dt = now - last;
     last = now;
-    if (times.length > 120) times.shift();
-    const avg = times.reduce((n, v) => n + v, 0) / times.length;
-    (window as unknown as { __perf: unknown }).__perf = { fps: 1000 / avg, avgMs: avg, worst: Math.max(...times) };
-    box.textContent = `${(1000 / avg).toFixed(1)} fps · ${avg.toFixed(1)} ms`;
+    frames.push(dt);
+    if (frames.length > 60) frames.shift();
+    info.fps = frames.length / frames.reduce((s, v) => s + v, 0);
+    rigs.forEach((r, i) => {
+      st.walk = mode === 'walk' ? 1 : 0;
+      st.held = mode === 'held';
+      st.sleepy = mode === 'sleepy';
+      st.facing = facing || (mode === 'walk' ? (i % 2 ? 1 : -1) : 0);
+      st.poke = r.poke === undefined ? undefined : now - r.poke;
+      r.rig.root.position.y = st.held ? 0.35 : 0;
+      r.rig.update(now, dt, st);
+    });
+    eggRigs.forEach((e) => e.update(now, dt, e.root.userData.crack as number));
+    renderer.render(scene, cam);
+    info.draws = renderer.info.render.calls;
+    info.tris = renderer.info.render.triangles;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 }
 
-function galleryMode(): void {
-  const rng = new Rng(seed);
-  const nav = document.createElement('div');
-  nav.style.padding = '8px 10px 0';
-  nav.innerHTML = `seed ${seed} · <a href="?seed=${seed + 1}">next set</a> · <a href="?seed=${seed}&perf=1">perf</a>`;
-  root.appendChild(nav);
+// ---------------------------------------------------------------- showcase
 
-  heading('Island at dusk (tap a creature)');
-  const tiles = makeTiles(seed, 'tide');
-  const r2 = new Rng(seed ^ 0x55);
-  tiles.forEach((t, i) => {
-    if (!t.owned && Math.max(Math.abs(t.q), Math.abs(t.r), Math.abs(t.q + t.r)) === 2 && r2.next() < 0.6 && i % 2) t.owned = true;
-  });
-  const islandCreatures = Array.from({ length: tiles.filter((t) => t.owned).length }, () => randomGenome(rng));
-  islandScene(tiles, islandCreatures, 470);
-
-  heading('40 random creatures (animated, tap to poke)');
-  const crowd = Array.from({ length: 40 }, () => randomGenome(rng));
-  const cols = 4, cw = W / cols, chh = 112;
-  const pokes = new Map<number, number>();
-  const grid = animCanvas(W, Math.ceil(crowd.length / cols) * chh, (ctx, t) => {
-    crowd.forEach((g, i) => {
-      const cx = (i % cols + 0.5) * cw, cy = Math.floor(i / cols) * chh + chh - 22;
-      const pk = pokes.get(i);
-      drawCreature(ctx, g, cx, cy, 64, t, { seedId: i, poke: pk === undefined ? undefined : t - pk });
-      const r = RARITY_STYLE[rarityOf(g)];
-      ctx.fillStyle = r.color;
-      ctx.font = '9px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${g.chimera ? g.family.slice(0, 4) + '+' + g.chimera.slice(0, 4) : g.family} ${r.label}`, cx, cy + 16);
-    });
-  });
-  grid.tap = (x, y, now) => {
-    const i = Math.floor(y / chh) * cols + Math.floor(x / cw);
-    pokes.set(i, now);
+function showcase(): void {
+  heading('Showcase: hatch and reveal');
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  root.appendChild(bar);
+  const canvas = document.createElement('canvas');
+  canvas.className = 'stage show';
+  // ?sq=236 tries the game's square reveal slot
+  const sq = Number(q.get('sq')) || 0;
+  const SW = sq || W;
+  const H = sq || Math.round(W * 1.05);
+  canvas.style.width = `${SW}px`;
+  canvas.style.height = `${H}px`;
+  root.appendChild(canvas);
+  const sc = createShowcase(canvas);
+  sc.resize(SW, H, devicePixelRatio);
+  const rng = new Rng(seed * 17 + 3);
+  let k = 0;
+  const show = (hatch: boolean, r?: Rarity) => {
+    const g0 = randomGenome(rng, FAMILIES[k++ % 8]);
+    if (rng.next() < 0.3) g0.chimera = rng.pick(FAMILIES.filter((f) => f !== g0.family));
+    const g = withRarity(g0, r ?? RARITIES[(k + 1) % 5]);
+    if (r === 'mythic' || r === 'epic') g.marking = 1 + (k % 3);
+    sc.show(g, { hatch });
+    label.textContent = `${g.family}${g.chimera ? '+' + g.chimera : ''} · ${g.element} · ${rarityOf(g)}`;
   };
-
-  heading('Close-ups');
-  const hero = [0, 1, 2].map((i) => randomGenome(new Rng(seed * 977 + i)));
-  animCanvas(W, 190, (ctx, t) => hero.forEach((g, i) => drawCreature(ctx, g, (i + 0.5) * (W / 3), 170, 118, t, { seedId: i })));
-
-  heading('Rarities, markings and mutations');
-  const rareRow: { g: Genome; r: Rarity }[] = RARITIES.map((r, i) => {
-    const g = randomGenome(new Rng(seed * 7 + i));
-    g.marking = i >= 2 ? i - 1 : 0;
-    g.mutations = i >= 3 ? 2 : 0;
-    return { g, r };
-  });
-  animCanvas(W, 130, (ctx, t) => {
-    rareRow.forEach(({ g, r }, i) => {
-      const cx = (i + 0.5) * (W / 5);
-      drawCreature(ctx, g, cx, 100, 58, t, { seedId: i, rarity: r });
-      ctx.fillStyle = RARITY_STYLE[r].color;
-      ctx.font = '10px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText(RARITY_STYLE[r].label, cx, 122);
-    });
-  });
-
-  heading('Chimeras');
-  const chim = animCanvas(W, 260, () => {});
-  const chimeras = FAMILIES.map((f, i) => {
-    const g = randomGenome(new Rng(seed * 13 + i), f);
-    g.chimera = FAMILIES[(i + 3) % 8];
-    return g;
-  });
-  chim.draw = function (t) {
-    const ctx = this.ctx;
-    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    ctx.clearRect(0, 0, W, 260);
-    chimeras.forEach((g, i) => {
-      const cx = ((i % 4) + 0.5) * (W / 4), cy = Math.floor(i / 4) * 130 + 105;
-      drawCreature(ctx, g, cx, cy, 62, t, { seedId: i });
-      ctx.fillStyle = '#b9a8e8';
-      ctx.font = '9px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${g.family}+${g.chimera}`, cx, cy + 18);
-    });
+  const label = document.createElement('div');
+  label.className = 'note';
+  const btn = (text: string, fn: () => void) => {
+    const x = document.createElement('button');
+    x.textContent = text;
+    x.onclick = fn;
+    bar.appendChild(x);
   };
+  btn('Hatch', () => show(true));
+  for (const r of RARITIES) btn(RARITY_STYLE[r].label, () => show(false, r));
+  root.appendChild(label);
+  (window as unknown as { __show: unknown }).__show = { show, sc };
+  show(true, (q.get('rarity') as Rarity) ?? 'epic');
+  const tick = () => {
+    // screenshots drive the clock themselves
+    if (!(window as unknown as { __pause?: boolean }).__pause) sc.render(performance.now() / 1000, 1 / 60);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 
-  heading('Eggs: crack 0 · 0.4 · 0.75 · 0.97, then a hatch');
-  const eggFams = FAMILIES.map((f, i) => randomGenome(new Rng(seed * 3 + i), f));
-  animCanvas(W, 8 * 74 / 2 + 20, (ctx, t) => {
-    eggFams.forEach((g, i) => {
-      const half = i % 2;
-      const row = Math.floor(i / 2);
-      const y = row * 74 + 64;
-      const x0 = half * (W / 2);
-      [0, 0.4, 0.75, 0.97].forEach((cr, j) => drawEgg(ctx, g, x0 + 22 + j * 38, y, 44, t + i, cr));
-    });
+// ---------------------------------------------------------------- portrait grids
+
+function grids(): void {
+  const px = Number(q.get('px') ?? 72);
+  const cols = (n: number) => (px > 100 ? Math.max(2, Math.floor(W / (px + 8))) : n);
+  heading('Every family × element');
+  for (const f of FAMILIES) {
+    if (onlyFam && f !== onlyFam) continue;
+    const g0 = randomGenome(new Rng(seed * 101 + FAMILIES.indexOf(f)), f);
+    const gr = grid(cols(5));
+    for (const el of ELEMENTS) {
+      const g: Genome = { ...g0, element: el, parts: { ...g0.parts } };
+      cell(gr, () => portrait(g, px * 2), `${f} ${el}`, px);
+    }
+  }
+
+  heading('Rarity: common → mythic');
+  for (let row = 0; row < 2; row++) {
+    const gr = grid(cols(5));
+    const g0 = randomGenome(new Rng(seed * 7 + row), FAMILIES[(seed + row * 3) % 8]);
+    for (const r of RARITIES) {
+      const g = withRarity(g0, r);
+      cell(gr, () => portrait(g, px * 2), RARITY_STYLE[r].label, px, RARITY_STYLE[r].color);
+    }
+  }
+
+  heading('Markings 0-3, then mutations 0-3');
+  for (const what of ['marking', 'mutations'] as const) {
+    const gr = grid(cols(4));
+    const g0 = randomGenome(new Rng(seed * 13 + (what === 'marking' ? 1 : 2)), what === 'marking' ? 'burrower' : 'hopper');
+    for (let i = 0; i < 4; i++) {
+      const g: Genome = { ...g0, parts: { ...g0.parts }, genes: [{ trait: 'swift', tier: 1 }], [what]: i };
+      cell(gr, () => portrait(g, px * 2), `${what} ${i}`, px);
+    }
+  }
+
+  heading('Chimeras (body + limbs/tail)');
+  const cg = grid(cols(4));
+  FAMILIES.forEach((f, i) => {
+    for (const d of [3, 5]) {
+      const g = randomGenome(new Rng(seed * 19 + i * 7 + d), f);
+      g.chimera = FAMILIES[(i + d) % 8];
+      cell(cg, () => portrait(g, px * 2), `${f}+${g.chimera}`, px);
+    }
   });
-  animCanvas(W, 120, (ctx, t) => {
-    const p = (t % 2.2) / 1.6;
-    const g = eggFams[Math.floor(t / 2.2) % 8];
-    if (p < 1) drawHatchBurst(ctx, W / 2, 100, 60, p, g.element);
-    if (p > 0.15) drawCreature(ctx, g, W / 2, 100, 56, t, { poke: (p - 0.15) * 1.6 });
-    else drawEgg(ctx, g, W / 2, 100, 50, t * 3, 0.99);
+
+  heading('Eggs (portraits) and 40 random');
+  const eg = grid(8);
+  FAMILIES.forEach((f, i) => {
+    const g = randomGenome(new Rng(seed * 3 + i), f);
+    cell(eg, () => eggPortrait(g, 96), f.slice(0, 5), 44);
   });
+  const rg = grid(cols(5));
+  const rng = new Rng(seed * 5);
+  for (let i = 0; i < 40; i++) {
+    const g = randomGenome(rng);
+    if (rng.next() < 0.15) g.chimera = rng.pick(FAMILIES.filter((x) => x !== g.family));
+    const r = rarityOf(withRarity(g, RARITIES[Math.floor(rng.next() ** 2 * 5)]));
+    const gg = withRarity(g, r);
+    cell(rg, () => portrait(gg, px * 2), `${g.family}${g.chimera ? '+' : ''}`, px, RARITY_STYLE[r].color);
+  }
 
   heading('Part variants: each family, each slot 0-5');
   for (const fam of FAMILIES) {
+    if (onlyFam && fam !== onlyFam) continue;
     heading(fam, 'h3');
     const base = randomGenome(new Rng(seed * 101 + FAMILIES.indexOf(fam)), fam);
-    base.chimera = undefined;
-    base.marking = 0;
-    base.mutations = 0;
     for (const slot of PART_SLOTS) {
-      const row = document.createElement('div');
-      row.className = 'row';
+      const gr = grid(cols(6));
       for (let v = 0; v < 6; v++) {
         const g: Genome = { ...base, parts: { ...base.parts, [slot]: v } };
-        const cell = document.createElement('div');
-        cell.className = 'cell';
-        cell.appendChild(creaturePortrait(g, 60, { plain: true }));
-        const tag = document.createElement('div');
-        tag.className = 'tag';
-        tag.textContent = `${slot} ${v}`;
-        cell.appendChild(tag);
-        row.appendChild(cell);
+        cell(gr, () => portrait(g, Math.max(120, px * 2)), `${slot} ${v}`, Math.max(60, px));
       }
-      root.appendChild(row);
     }
   }
 }
 
-if (q.has('perf')) perfMode();
-else galleryMode();
-
-const t0 = performance.now();
-function frame(now: number): void {
-  const t = Math.max(0, now - t0) / 1000;
-  for (const a of anims) if (a.visible) a.draw(t);
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-(window as unknown as { __gallery: unknown }).__gallery = { anims };
+const nav = document.createElement('div');
+nav.className = 'note';
+nav.innerHTML = `seed ${seed} · <a href="?seed=${seed + 1}">next set</a> · <a href="?seed=${seed}&only=grids">grids only</a> · <a href="?seed=${seed}&only=live">live only</a>`;
+root.appendChild(nav);
+const only = q.get('only');
+if (!only || only === 'live') liveStage();
+if (!only || only === 'live' || only === 'show') showcase();
+if (!only || only === 'grids') grids();
+if (only === 'fam') grids();
