@@ -1088,7 +1088,7 @@ function hexGlowGeo(): THREE.BufferGeometry {
 }
 
 /** billboard cloud puffs: a few clusters under and around the island */
-function buildClouds(): THREE.BufferGeometry {
+export function buildClouds(): THREE.BufferGeometry {
   const rnd = seeded(99);
   const pos: number[] = [];
   const ctr: number[] = [];

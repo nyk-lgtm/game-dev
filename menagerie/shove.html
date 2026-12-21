@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#231c48" />
+    <title>Shove Off (playable test)</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../src/shared/shell.css" />
+    <link rel="stylesheet" href="../src/menagerie/style.css" />
+    <link rel="stylesheet" href="../src/menagerie/shove/shove.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="board"></canvas>
+      <div id="hud">
+        <div class="row"><div id="score">0</div><div id="clock">75</div><div id="hearts" aria-label="Lives"></div></div>
+        <div id="flash" class="hidden"></div>
+        <div id="thumb"></div>
+        <div id="coach"></div>
+        <div class="dockline"><div id="moves"></div><div id="fuse"><span id="fuseTxt"></span></div></div>
+      </div>
+      <div id="end" class="hidden"></div>
+    </div>
+    <script type="module" src="../src/menagerie/shove/main.ts"></script>
+  </body>
+</html>

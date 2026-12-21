@@ -53,6 +53,7 @@ export default defineConfig({
         tidings: resolve(__dirname, 'tidings/index.html'),
         menagerie: resolve(__dirname, 'menagerie/index.html'),
         menagerieSounds: resolve(__dirname, 'menagerie/sounds.html'),
+        menagerieShove: resolve(__dirname, 'menagerie/shove.html'),
       },
     },
   },
