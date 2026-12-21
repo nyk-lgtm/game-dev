@@ -139,10 +139,15 @@ const RAYS_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `;
+/** also hands on the canvas position, -1..1, so the rays can fade before the canvas cuts them off */
+const HALO_VERT = /* glsl */ `
+varying vec2 vUv, vAt;
+void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); vAt = gl_Position.xy / gl_Position.w; }
+`;
 const RAYS_FRAG = /* glsl */ `
 uniform float uT, uAmt, uRainbow;
 uniform vec3 uCol;
-varying vec2 vUv;
+varying vec2 vUv, vAt;
 void main() {
   float r = length(vUv);
   float a = atan(vUv.y, vUv.x);
@@ -151,7 +156,7 @@ void main() {
   vec3 c = uCol;
   if (uRainbow > 0.5) c = 0.55 + 0.45 * cos(6.2831 * (a / 6.2831 + uT * 0.05) + vec3(0.0, 2.1, 4.2));
   float glow = smoothstep(0.75, 0.0, r) * 0.55;
-  float k = (rays * fall * 0.5 + glow) * uAmt;
+  float k = (rays * fall * 0.5 + glow) * uAmt * smoothstep(1.0, 0.45, length(vAt));
   gl_FragColor = vec4(c * k, 0.0);
 }
 `;
@@ -195,7 +200,7 @@ export function createShowcase(canvas: HTMLCanvasElement): Showcase {
   const rays = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 3.2),
     new THREE.ShaderMaterial({
-      uniforms: rayU, vertexShader: RAYS_VERT, fragmentShader: RAYS_FRAG, transparent: true, depthWrite: false,
+      uniforms: rayU, vertexShader: HALO_VERT, fragmentShader: RAYS_FRAG, transparent: true, depthWrite: false,
       // pure add that leaves alpha alone, so the rays also glow over a transparent canvas
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     }),
