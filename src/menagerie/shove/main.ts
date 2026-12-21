@@ -85,17 +85,18 @@ function onEvent(e: Ev) {
   const g = s.you.genome;
   const at = (x: number, z: number) => view.screen(x, 0.6, z);
   if (e.k === 'launch') {
-    sfx.cue('lift');
+    sfx.cue('fling');
     sfx.call(g, 'lift');
     haptic(10);
   } else if (e.k === 'hit') {
-    sfx.cue('placePlain');
+    sfx.cue('bonk', { n: (e.f - 2) / 9 });
     if (e.f > 4) {
       freeze = Math.max(freeze, 0.045);
       view.shake(Math.min(0.16, e.f * 0.012));
       haptic(18);
     }
-    const b = s.foes.find((x) => x.id === e.id);
+    // only a real knock gets a yelp, or a crowded raft never shuts up
+    const b = e.f > 4 && s.foes.find((x) => x.id === e.id);
     if (b) sfx.call(b.genome, 'tap');
   } else if (e.k === 'hurt') {
     sfx.cue('placeBad');
@@ -103,7 +104,8 @@ function onEvent(e: Ev) {
     view.shake(0.14);
     haptic(35);
   } else if (e.k === 'out') {
-    sfx.cue(e.brute ? 'milestone' : 'star', { n: Math.min(5, e.combo) });
+    sfx.cue('ringout', { n: Math.min(5, e.combo) });
+    if (e.brute) sfx.cue('milestone', { delay: 0.45 });
     const p = at(e.x * 0.86, e.z * 0.9);
     floatText(p.x, p.y, e.combo > 1 ? `+${e.pts}  ×${e.combo}` : `+${e.pts}`, e.brute ? '#ffd257' : e.combo > 2 ? '#7ef0c8' : '#fff', Math.min(34, 20 + e.combo * 2));
     pulse($('score'), 1.18);
@@ -118,13 +120,13 @@ function onEvent(e: Ev) {
   } else if (e.k === 'fuse') {
     freeze = 0.28;
     view.shake(0.25);
-    sfx.cue('burst');
-    sfx.call(g, 'hatch', { delay: 0.25 });
+    sfx.cue('fuse');
+    sfx.call(g, 'hatch', { delay: 0.45 });
     haptic([15, 30, 60]);
     const ms = movesOf(g);
     flash(ms.length > 1 ? `Fused! ${ms.map((m) => MOVES[m].name).join(' + ')}: tap twice` : 'Fused!');
     drawMoves();
-  } else if (e.k === 'slam') sfx.cue('landGrown');
+  } else if (e.k === 'slam') sfx.cue('slam');
   else if (e.k === 'move') {
     sfx.cue('pick');
     if (taught < 1) store.save('shoveTaught', ++taught);

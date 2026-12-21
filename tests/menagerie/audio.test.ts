@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { BANKS } from '../../src/menagerie/audio-bank-index';
+import { CLASSIC } from '../../src/menagerie/audio-classic';
 import { CUES, REVEAL, deg, type Note } from '../../src/menagerie/audio-cues';
 import { Composer } from '../../src/menagerie/audio-music';
 import { MOODS, callOf, motifOf } from '../../src/menagerie/audio-voice';
@@ -22,9 +24,9 @@ describe('cues', () => {
     expect(deg(-1)).toBe(59);
   });
   it('stay in key, in range and short', () => {
-    for (const [name, c] of Object.entries(CUES)) {
-      for (const n of [1, 3, 14]) {
-        const notes: Note[] = c.notes({ k: n, n });
+    for (const [name, c] of [...Object.entries(CUES), ...Object.entries(CLASSIC)]) {
+      for (const n of name === 'bonk' ? [-0.2, 0, 0.5, 1, 1.4] : [1, 3, 14]) {
+        const notes: Note[] = c.notes({ k: Math.ceil(n), n });
         expect(notes.length, name).toBeGreaterThan(0);
         expect(notes.length, name).toBeLessThan(50);
         for (const x of notes) {
@@ -34,6 +36,9 @@ describe('cues', () => {
       }
     }
   });
+  it('every cue has a synth stand-in', () => {
+    expect(Object.keys(CLASSIC).sort()).toEqual(Object.keys(CUES).sort());
+  });
   it('reveals grow with rarity', () => {
     const size = RARITIES.map((r) => {
       const c = CUES[REVEAL[r]];
@@ -42,6 +47,26 @@ describe('cues', () => {
     for (let i = 1; i < size.length; i++) {
       expect(size[i].notes).toBeGreaterThan(size[i - 1].notes);
       expect(size[i].duck).toBeGreaterThan(size[i - 1].duck);
+    }
+  });
+});
+
+describe('recordings', () => {
+  const clips = Object.values(BANKS).flat();
+  const have = new Set<string>(clips.map((c) => c[0]));
+  it('hold every instrument the cues, the voices and the music ask for', () => {
+    for (const [name, c] of Object.entries(CUES)) for (const n of [0, 1, 5]) for (const x of c.notes({ n })) expect(have.has(x.i), `${name} ${x.i}`).toBe(true);
+    for (const f of FAMILIES) expect(have.has(f), f).toBe(true);
+    const m = new Composer(3);
+    for (const x of m.take(3600)) expect(have.has(x.i), x.i).toBe(true);
+  });
+  it('never overlap in their file', () => {
+    for (const bank of Object.values(BANKS)) {
+      const order = [...bank].sort((a, b) => a[2] - b[2]);
+      order.forEach(([inst, , at, secs, gain, loop], i) => {
+        expect(secs > 0 && gain > 0 && (loop === undefined || (loop >= 0 && loop < secs)), inst).toBe(true);
+        if (i) expect(at, inst).toBeGreaterThanOrEqual(order[i - 1][2] + order[i - 1][3]);
+      });
     }
   });
 });
@@ -112,24 +137,29 @@ describe('evening music', () => {
     const key = (xs: Note[]) => xs.map((n) => `${n.at.toFixed(3)}:${n.n}:${n.i}`).sort();
     expect(key(b)).toEqual(key(a));
   });
+  const isBed = (n: Note) => n.rise !== undefined;
   it('stays in key, sparse and soft, with real silences', () => {
     for (const seed of [1, 2, 3]) {
       const notes = hour(seed, [[0, 2, 1, 3]]);
-      for (const n of notes) expect(inKey(n.n) && n.v < 0.55, `${n.i} ${n.n}`).toBe(true);
-      const lead = notes.filter((n) => n.i !== 'pad').map((n) => n.at).sort((a, b) => a - b);
+      // only the bed may touch the fourth note of D major
+      for (const n of notes) expect((inKey(n.n) || (isBed(n) && n.n % 12 === 7)) && n.v < 0.4, `${n.i} ${n.n}`).toBe(true);
+      const lead = notes.filter((n) => !isBed(n)).map((n) => n.at);
       const perMin = lead.length / 60;
-      expect(perMin).toBeGreaterThan(8);
-      expect(perMin).toBeLessThan(26);
-      expect(Math.max(...lead.map((t, i) => (i ? t - lead[i - 1] : 0)))).toBeGreaterThan(16);
-      // pads overlap, but never stack up
-      const pads = notes.filter((n) => n.i === 'pad');
-      for (let t = 30; t < 3500; t += 7) expect(pads.filter((p) => p.at <= t && p.at + p.d > t).length).toBeLessThanOrEqual(6);
+      expect(perMin).toBeGreaterThan(20);
+      expect(perMin).toBeLessThan(60);
+      const gaps = lead.map((t, i) => (i ? t - lead[i - 1] : 0));
+      expect(gaps.filter((g) => g > 18).length).toBeGreaterThan(25);
+      const bed = notes.filter(isBed);
+      for (let t = 30; t < 3500; t += 7) expect(bed.filter((p) => p.at <= t && p.at + p.d > t).length).toBeLessThanOrEqual(6);
     }
   });
   it('never settles into a loop', () => {
-    const lead = hour(6).filter((n) => n.i !== 'pad');
-    const four = lead.slice(0, -3).map((_, i) => lead.slice(i, i + 4).map((n) => n.n).join());
-    const most = Math.max(...Object.values(four.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {})));
-    expect(most / four.length).toBeLessThan(0.02);
+    const lead = hour(6).filter((n) => !isBed(n) && n.pan === 0.2);
+    const seen = new Map<string, number>();
+    for (let i = 3; i < lead.length; i++) {
+      const k = lead.slice(i - 3, i + 1).map((n) => n.n).join();
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+    expect(Math.max(...seen.values()) / lead.length).toBeLessThan(0.02);
   });
 });

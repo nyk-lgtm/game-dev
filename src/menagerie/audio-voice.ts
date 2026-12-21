@@ -28,6 +28,8 @@ export interface Call {
   /** cents off the scale, so siblings of a species differ a little */
   detune: number;
   gain: number;
+  /** which of the family's recorded words it says */
+  word: number;
 }
 
 interface Kind {
@@ -75,7 +77,7 @@ export function voiceOf(g: Genome) {
   // big bodies speak lower
   const base = k.home + [1, -1, 0, 2, -2, 1][g.parts.body];
   const lilt = hash(g.parts.limbs, g.parts.tail, g.parts.crest, g.parts.pattern, g.parts.hue);
-  return { base, count, shape: SHAPES[g.parts.head], pace: 0.92 + (lilt % 17) / 100, detune: ((lilt >>> 8) % 25) - 12 };
+  return { base, count, word: (h >>> 9) % 2, shape: SHAPES[g.parts.head], pace: 0.92 + (lilt % 17) / 100, detune: ((lilt >>> 8) % 25) - 12 };
 }
 
 /** the creature's own little tune in scale degrees; the island's music quotes it */
@@ -148,5 +150,5 @@ export function callOf(g: Genome, mood: Mood): Call {
   if (rank >= 2) extra.push({ i: 'bell', at: len * 0.7, n: deg(top + 3), v: 0.5 * quiet, d: 0.5, wet: 1 });
   if (rank >= 3) for (let i = 0; i < 3; i++) extra.push({ i: 'bell', at: len * 0.75 + (i + 1) * 0.07, n: deg(top + 4 + i), v: 0.42 * quiet, d: 0.5, pan: i % 2 ? 0.5 : -0.5, wet: 1.2 });
   if (rank >= 4) extra.push({ i: 'choir', at: 0, n: deg(top - 5), v: 0.5 * quiet, d: 0.8, wet: 1 }, { i: 'choir', at: 0, n: deg(top - 2), v: 0.42 * quiet, d: 0.8, wet: 1 });
-  return { element: g.element, rank, syl, len, extra, detune: v.detune, gain: k.gain * TINT_GAIN[g.element] };
+  return { element: g.element, rank, syl, len, extra, detune: v.detune, gain: k.gain * TINT_GAIN[g.element], word: v.word };
 }

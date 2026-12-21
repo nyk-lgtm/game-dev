@@ -16,17 +16,21 @@
       button:active, button.hit { background: #7a5cd6; }
       button small { display: block; font: 400 12px/1.25 system-ui; color: #c9bcf0; margin-top: 2px; }
       .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .two button { text-align: left; }
+      .pair { display: grid; grid-template-columns: 1fr 48px; gap: 2px; }
+      .pair button { text-align: left; border-radius: 14px 4px 4px 14px; }
+      .pair button.old { text-align: center; font-size: 13px; font-weight: 400; padding: 0; background: #312855; color: #c9bcf0; border-radius: 4px 14px 14px 4px; }
+      .pair button.hit, .pair button.old.hit { background: #7a5cd6; }
+      .pair button[aria-pressed='true'], .pair button.old[aria-pressed='true'] { background: #ffd58a; color: #2b1c10; }
+      .pair button[aria-pressed='true'] small { color: #6b5230; }
       .bar { position: sticky; top: 0; z-index: 2; background: #241c40; padding: 8px 0; display: grid; gap: 6px; }
       .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
       .row button { min-height: 44px; font-size: 12px; padding: 0 2px; background: #312855; }
-      .row button[aria-pressed='true'], .wide[aria-pressed='true'] { background: #ffd58a; color: #2b1c10; }
+      .row button[aria-pressed='true'] { background: #ffd58a; color: #2b1c10; }
       .fam { margin: 12px 0 0; }
       .fam b { display: block; margin-bottom: 5px; }
       .fam b span { font-weight: 400; color: #b9a8e8; font-size: 13px; }
       .fam .row button { min-height: 56px; font-size: 14px; background: #3d3266; }
-      .wide { width: 100%; }
-      .wide[aria-pressed='true'] small { color: #6b5230; }
+      .wide { width: 100%; margin-top: 8px; }
     </style>
   </head>
   <body>

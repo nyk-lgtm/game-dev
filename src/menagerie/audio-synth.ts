@@ -1,4 +1,7 @@
-import type { Cue, CueArgs, Note } from './audio-cues';
+import type { Bank, Take } from './audio-bank';
+import { CLASSIC } from './audio-classic';
+import { CUES, type CueArgs, type CueName, type Inst, type Note } from './audio-cues';
+import { playTake, speak } from './audio-sampler';
 import type { Call, Syllable } from './audio-voice';
 import type { Element } from './core/types';
 
@@ -10,6 +13,8 @@ export interface Desk {
   dry: AudioNode;
   wet: AudioNode;
   noise: AudioBuffer;
+  /** recordings; without them everything is drawn */
+  bank?: Bank;
 }
 
 export interface Rack extends Desk {
@@ -21,6 +26,7 @@ export interface Rack extends Desk {
 }
 
 const AIR = { wind: 0.02, sea: 0.03 };
+const SEA = 0.1;
 
 /** a soft knee that never passes 0.96, whatever is stacked under it */
 function kneeCurve(): Float32Array<ArrayBuffer> {
@@ -103,7 +109,7 @@ function env(p: AudioParam, t: number, peak: number, attack: number, hold: numbe
 }
 
 /** a sound being built: everything it starts ends by itself, and `end` is when the last part stops */
-class Part {
+export class Part {
   end = 0;
   last: AudioScheduledSourceNode | null = null;
   constructor(
@@ -124,7 +130,7 @@ class Part {
     b.connect(to);
     return b;
   }
-  private track(s: AudioScheduledSourceNode, end: number) {
+  track(s: AudioScheduledSourceNode, end: number) {
     if (end > this.end) {
       this.end = end;
       this.last = s;
@@ -189,6 +195,7 @@ function playNote(p: Part, x: Note, t0: number, dry: AudioNode, wet: AudioNode):
     pg.connect(g);
     p.osc(type, f * k, t, env(pg.gain, t, v, 0.002, 0, d), pg);
   };
+  if (p.desk.bank?.has(x.i)) return playTake(p, p.desk.bank, x, t, g);
   switch (x.i) {
     case 'mallet': {
       const end = env(g.gain, t, x.v * 0.3, 0.002, 0, x.d + 0.06);
@@ -590,17 +597,35 @@ export function playNotes(desk: Desk, notes: Note[], t: number, gain = 1): Playe
   return g.done();
 }
 
-/** schedules a cue at time t */
-export const playCue = (desk: Desk, cue: Cue, t: number, a: CueArgs = {}): Played => playNotes(desk, cue.notes(a), t, cue.gain);
+/** the same desk with only the synth on it */
+export const classic = <D extends Desk>(d: D): D => ({ ...d, bank: undefined });
+
+/** schedules a cue at time t; the first score stands in until the recordings are here */
+export function playCue(desk: Desk, name: CueName, t: number, a: CueArgs = {}): Played {
+  const notes = CUES[name].notes(a);
+  if (desk.bank?.covers(notes)) return playNotes(desk, notes, t, CUES[name].gain);
+  return playNotes(classic(desk), CLASSIC[name].notes(a), t, CLASSIC[name].gain);
+}
+
+/** the recorded cousins of the synth voices a rare creature's sparkle is written for */
+const COUSIN: Partial<Record<Inst, Inst>> = { glass: 'vibes', bell: 'glock', choir: 'strings' };
 
 /** schedules a creature's call at time t; far adds distance, 0..1 */
 export function playCall(desk: Desk, call: Call, t: number, o: { gain?: number; pan?: number; far?: number } = {}): Played {
-  const g = group(desk, call.gain * (o.gain ?? 1), o.pan ?? 0, 0.35 + (o.far ?? 0));
-  const into = tint(g.p, call.element, call, t, g.out);
-  for (const y of call.syl) say(g.p, y, t, into, call.detune);
+  const bank = desk.bank?.has(call.syl[0].fam) ? desk.bank : undefined;
+  const gain = o.gain ?? 1;
+  const g = group(desk, bank ? 1 : call.gain * gain, o.pan ?? 0, 0.35 + (o.far ?? 0));
+  if (bank) speak(g.p, bank, call, t, g.out, gain);
+  else {
+    const into = tint(g.p, call.element, call, t, g.out);
+    for (const y of call.syl) say(g.p, y, t, into, call.detune);
+  }
   // the sparkle keeps one level, however much a family's voice is trimmed
-  const extra = 0.75 * (o.gain ?? 1);
-  for (const n of call.extra) playNote(g.p, { ...n, v: (n.v * extra) / g.out.gain.value }, t, g.out, g.wet);
+  const extra = (bank ? 0.42 : 0.75) * gain;
+  for (const n of call.extra) {
+    const i = COUSIN[n.i] ?? n.i;
+    playNote(g.p, { ...n, i: bank?.has(i) ? i : n.i, v: (n.v * extra) / g.out.gain.value }, t, g.out, g.wet);
+  }
   return g.done();
 }
 
@@ -628,13 +653,18 @@ function airLoop(c: BaseAudioContext, secs: number, f: number, sweep: number, da
   return buf;
 }
 
-/** wind and sea, swelling at rates that never line up */
+/** the sea, or wind and sea drawn from noise when there is no recording; swelling at rates that never line up */
 export function startAir(r: Rack, t: number): void {
   const c = r.c;
-  const loop = (buf: AudioBuffer, level: number, pan: number, swells: [hz: number, depth: number][]) => {
+  const loop = (buf: AudioBuffer, level: number, pan: number, swells: [hz: number, depth: number][], rate = 1, part?: Take) => {
     const s = c.createBufferSource();
     s.buffer = buf;
     s.loop = true;
+    s.playbackRate.value = rate;
+    if (part) {
+      s.loopStart = part.at + part.loop!;
+      s.loopEnd = part.at + part.secs;
+    }
     const g = c.createGain();
     g.gain.value = level;
     for (const [hz, depth] of swells) {
@@ -651,8 +681,15 @@ export function startAir(r: Rack, t: number): void {
       p.pan.value = pan;
       g.connect(p).connect(r.bed);
     } else g.connect(r.bed);
-    s.start(t);
+    s.start(t, s.loopStart);
   };
+  if (r.bank?.has('sea')) {
+    // the same water twice, slower on one side, so the two never line up
+    const k = r.bank.pick('sea', 62);
+    loop(k.buf, SEA * k.gain, 0.4, [[0.103, 0.45], [0.067, 0.3]], 1, k);
+    loop(k.buf, SEA * k.gain * 0.8, -0.5, [[0.081, 0.45], [0.047, 0.3]], 0.83, k);
+    return;
+  }
   loop(airLoop(c, 19, 600, 260, 0.9, false), AIR.wind, -0.45, [[0.043, 0.45], [0.071, 0.35]]);
   loop(airLoop(c, 13, 480, 200, 1.3, true), AIR.sea, 0.35, [[0.103, 0.5], [0.067, 0.35]]);
 }

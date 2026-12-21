@@ -1,0 +1,204 @@
+toys.ogg and band.ogg are baked by scripts/menagerie/sounds.py from the recordings below
+(cut, retuned, filtered and layered) plus creature voices synthesised by that script.
+
+Every recording comes from one of two libraries, both released under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/), checked in each repository's LICENSE file on 2026-12-21:
+
+Versilian Community Sample Library (VCSL), Versilian Studios LLC
+  https://github.com/sgossner/VCSL
+  its README: "This collection is under a Creative Commons 0 license."
+VSCO 2: Community Edition, Versilian Studios
+  recorded by Sam Gossner and Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  https://github.com/sgossner/VSCO-2-CE, http://vis.versilstudios.net/vsco-community.html
+  its Readme.txt allows any use and kindly asks for this credit
+
+Files used: name, author, licence, page
+
+EthnicXylo_softM_F3_vl3_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Balafon/Soft%20Mallet/EthnicXylo_softM_F3_vl3_rr1_Mid.wav
+EthnicXylo_softM_C4_vl3_rr2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Balafon/Soft%20Mallet/EthnicXylo_softM_C4_vl3_rr2_Mid.wav
+EthnicXylo_softM_F4_vl3_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Balafon/Soft%20Mallet/EthnicXylo_softM_F4_vl3_rr1_Mid.wav
+EthnicXylo_softM_C5_vl3_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Balafon/Soft%20Mallet/EthnicXylo_softM_C5_vl3_rr1_Mid.wav
+EthnicXylo_softM_F5_vl3_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Balafon/Soft%20Mallet/EthnicXylo_softM_F5_vl3_rr1_Mid.wav
+wood_click_pp_rr1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click_pp_rr1.wav
+BongoL_HitMuted2_v1_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoL_HitMuted2_v1_rr1_Mid.wav
+wood_click_pp_rr3.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click_pp_rr3.wav
+BongoL_HitMuted2_v1_rr2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoL_HitMuted2_v1_rr2_Mid.wav
+wood_click_mp.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click_mp.wav
+HDrumL_HitMuted_v3_rr1_Sum.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v3_rr1_Sum.wav
+slitdrum2_mp_1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/log_drum/slitdrum2_mp_1.wav
+BongoH_HitMuted1_v2_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoH_HitMuted1_v2_rr1_Mid.wav
+HDrumL_HitMuted_v3_rr2_Sum.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v3_rr2_Sum.wav
+slitdrum2_mp_2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/log_drum/slitdrum2_mp_2.wav
+BongoH_HitMuted1_v2_rr2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoH_HitMuted1_v2_rr2_Mid.wav
+glass_break2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break2.wav
+glass_break3.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break3.wav
+glass_break4.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break4.wav
+glass_break6.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break6.wav
+claves_mf.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/claves_mf.wav
+slapstick_quiet1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/slapstick_quiet1.wav
+claves_mp.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/claves_mp.wav
+slapstick_quiet2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/slapstick_quiet2.wav
+claves_mf_2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/claves_mf_2.wav
+claves_mf_3.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/claves_mf_3.wav
+glass_break7.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break7.wav
+maraca1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/maraca1.wav
+glass_break8.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/glass_break8.wav
+cabasa_3.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varMetal/various/cabasa_3.wav
+cabasa_5.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varMetal/various/cabasa_5.wav
+susCymb1-cresc-Short_v1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Percussion/susCymb1-cresc-Short_v1.wav
+maraca_shake.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/maraca_shake.wav
+Ratchet2_Slow_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Ratchet/Ratchet2_Slow_rr1_Mid.wav
+BongoH_HitMuted1_v3_rr2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoH_HitMuted1_v3_rr2_Mid.wav
+wood_click_pp_rr2.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click_pp_rr2.wav
+bubbles.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/bubbles.wav
+bubbles2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/bubbles2.wav
+bubbles4.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%201/bubbles4.wav
+pizzT_D4_v1_RR1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Cello%20Section/pizzT/pizzT_D4_v1_RR1.wav
+EWHarp_Normal_D3_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_D3_v3_RR1.wav
+slitdrum0_mp_1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/log_drum/slitdrum0_mp_1.wav
+BongoL_HitMuted2_v2_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoL_HitMuted2_v2_rr1_Mid.wav
+slitdrum1_mp_2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/log_drum/slitdrum1_mp_2.wav
+BongoL_HitMuted2_v2_rr2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoL_HitMuted2_v2_rr2_Mid.wav
+slitdrum2_mp_3.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/log_drum/slitdrum2_mp_3.wav
+OceanDrum_Sus_3_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Other%20Membranophones/Ocean%20Drum/OceanDrum_Sus_3_Mid.wav
+guiro_short5.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varWood/guiro_short5.wav
+BongoH_HitMuted1_v1_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoH_HitMuted1_v1_rr1_Mid.wav
+StdOcarina_SusVib_C5.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Ocarina%2C%20Typical/Sustains/SusVib/StdOcarina_SusVib_C5.wav
+ocarina_D5_sustain0.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Ocarina%2C%20Small/Sustain/ocarina_D5_sustain0.wav
+PSBassoon_A2_v1_rr1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Bassoon/stac/PSBassoon_A2_v1_rr1.wav
+sus_D4_r01_main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hand%20Chimes/sus_D4_r01_main.wav
+glass2_F#4_Fast_1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Friction%20Idiophones/Wine%20Glasses/Sustains/Fast/glass2_F%234_Fast_1_Main.wav
+Marimba_hit_Outrigger_F3_med_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Marimba/Marimba_hit_Outrigger_F3_med_01.wav
+Marimba_hit_Outrigger_C4_med_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Marimba/Marimba_hit_Outrigger_C4_med_01.wav
+Marimba_hit_Outrigger_G4_med_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Marimba/Marimba_hit_Outrigger_G4_med_01.wav
+Marimba_hit_Outrigger_F5_med_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Marimba/Marimba_hit_Outrigger_F5_med_01.wav
+EWHarp_Normal_A#3_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_A%233_v3_RR1.wav
+EWHarp_Normal_D4_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_D4_v3_RR1.wav
+EWHarp_Normal_F#4_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_F%234_v3_RR1.wav
+EWHarp_Normal_A#4_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_A%234_v3_RR1.wav
+EWHarp_Normal_D5_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_D5_v3_RR1.wav
+EWHarp_Normal_G#5_v3_RR1.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Composite%20Chordophones/Folk%20Harp/EWHarp_Normal_G%235_v3_RR1.wav
+sus_A#3_r01_main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hand%20Chimes/sus_A%233_r01_main.wav
+sus_A4_r01_main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hand%20Chimes/sus_A4_r01_main.wav
+sus_F#5_r01_main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hand%20Chimes/sus_F%235_r01_main.wav
+Vibes_soft_D4_v2_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_D4_v2_rr1_Main.wav
+Vibes_soft_A4_v2_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_A4_v2_rr1_Main.wav
+Vibes_soft_E5_v2_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_E5_v2_rr1_Main.wav
+glock_soft_G5_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Glockenspiel/glock_soft_G5_01.wav
+glock_soft_C6_01.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Glockenspiel/glock_soft_C6_01.wav
+AltRecorder_Stac_D4_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Baroque%20Alto%20Recorder/Staccato/AltRecorder_Stac_D4_rr1_Main.wav
+AltRecorder_Stac_F#4_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Baroque%20Alto%20Recorder/Staccato/AltRecorder_Stac_F%234_rr1_Main.wav
+AltRecorder_Stac_D5_rr1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Baroque%20Alto%20Recorder/Staccato/AltRecorder_Stac_D5_rr1_Main.wav
+StdOcarina_SusVib_C4.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Ocarina%2C%20Typical/Sustains/SusVib/StdOcarina_SusVib_C4.wav
+StdOcarina_SusVib_F#4.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Aerophones/Edge-blown%20Aerophones/Ocarina%2C%20Typical/Sustains/SusVib/StdOcarina_SusVib_F%234.wav
+MOHorn_sus_A2_v2_1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Brass/F%20Horn/sus/MOHorn_sus_A2_v2_1.wav
+MOHorn_sus_C3_v2_1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Brass/F%20Horn/sus/MOHorn_sus_C3_v2_1.wav
+MOHorn_sus_D4_v1_1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Brass/F%20Horn/sus/MOHorn_sus_D4_v1_1.wav
+VlnEns_susVib_G2_v2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Violin%20Section/susVib/VlnEns_susVib_G2_v2.wav
+VlnEns_susVib_D3_v1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Violin%20Section/susVib/VlnEns_susVib_D3_v1.wav
+VlnEns_susVib_A3_v2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Violin%20Section/susVib/VlnEns_susVib_A3_v2.wav
+VlnEns_susVib_E4_v2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Violin%20Section/susVib/VlnEns_susVib_E4_v2.wav
+VlnEns_susVib_D5_v1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Violin%20Section/susVib/VlnEns_susVib_D5_v1.wav
+glass1_D#4_Fast_1_main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Friction%20Idiophones/Wine%20Glasses/Sustains/Fast/glass1_D%234_Fast_1_main.wav
+glass4_D5_Fast_1_Main.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Friction%20Idiophones/Wine%20Glasses/Sustains/Fast/glass4_D5_Fast_1_Main.wav
+glock_fx_up_pentatonic_med_02.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%202/glock_glisses/glock_fx_up_pentatonic_med_02.wav
+glock_fx_down_pentatonic_med_02.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Miscellania%20Raw/Misc%202/glock_glisses/glock_fx_down_pentatonic_med_02.wav
+windchimes_fastAsc1.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/varMetal/various/windchimes_fastAsc1.wav
+cymbal-crash1_pp_rr2.wav
+  Sam Gossner and Simon Dalzell, Versilian Studios (VSCO 2 CE) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Percussion/cymbal-crash1_pp_rr2.wav
+HDrumL_Hit_v3_rr1_Sum.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_Hit_v3_rr1_Sum.wav
+BongoL_HitMuted2_v3_rr1_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoL_HitMuted2_v3_rr1_Mid.wav
+OceanDrum_Sus_2_Mid.wav
+  Versilian Studios LLC (VCSL) | CC0 1.0 | https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Other%20Membranophones/Ocean%20Drum/OceanDrum_Sus_2_Mid.wav

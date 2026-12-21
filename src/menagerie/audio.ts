@@ -1,7 +1,9 @@
 import { loadSettings, saveSettings, soundOn } from '../shared/settings';
+import { Bank } from './audio-bank';
+import { ClassicComposer } from './audio-classic';
 import { CUES, REVEAL, type Cue, type CueArgs, type CueName } from './audio-cues';
 import { Composer } from './audio-music';
-import { buildRack, playCall, playCue, playNotes, startAir, type Played, type Rack } from './audio-synth';
+import { buildRack, classic, playCall, playCue, playNotes, startAir, type Played, type Rack } from './audio-synth';
 import { callOf, motifOf, type Mood } from './audio-voice';
 import type { Genome, Rarity } from './core/types';
 
@@ -10,6 +12,8 @@ const CAP = 14;
 const SOFT_CAP = 8;
 /** how long the music is written ahead, in seconds */
 const AHEAD = 1.6;
+/** music notes later than this are dropped rather than bunched up */
+const LATE = 0.3;
 /** a resume that takes longer than this was refused */
 const RESUME_MS = 700;
 
@@ -30,7 +34,8 @@ export class Sound {
   live: Heard[] = [];
   private lastAt = new Map<string, number>();
   private askedResume = -1e9;
-  private music: { composer: Composer; t0: number } | null = null;
+  private bank = new Bank();
+  private music: { composer: Composer | ClassicComposer; t0: number } | null = null;
   private off = 0;
   private idleAt = 10;
   private lastIdle = -1;
@@ -60,7 +65,7 @@ export class Sound {
       try {
         this.ctx = new Ctor({ latencyHint: 'interactive' });
         // the first tap shouldn't stutter, so the reverb and the wind are made a little after it
-        this.rack = buildRack(this.ctx, (f) => setTimeout(f, 450));
+        this.rack = { ...buildRack(this.ctx, (f) => setTimeout(f, 450)), bank: this.bank };
       } catch {
         this.ctx = this.rack = null;
         this.on = false;
@@ -78,16 +83,21 @@ export class Sound {
       this.askedResume = performance.now();
       void this.ctx.resume().catch(() => {});
     }
-    if (!this.music) {
-      const t0 = this.ctx.currentTime + 0.4;
-      for (const b of [this.rack.bed, this.rack.bedWet]) {
-        b.gain.setValueAtTime(0, this.ctx.currentTime);
-        b.gain.setTargetAtTime(1, t0, 2.5);
-      }
-      const rack = this.rack;
-      setTimeout(() => startAir(rack, rack.c.currentTime), 900);
-      this.music = { composer: new Composer((Math.random() * 2 ** 32) >>> 0), t0 };
+    const rack = this.rack;
+    // the music waits for its instruments; if they can't be had, the old synth band plays
+    void this.bank.load(this.ctx).then((ok) => this.music ?? this.begin(rack, ok));
+  }
+
+  private begin(rack: Rack, ok: boolean) {
+    const now = rack.c.currentTime;
+    const t0 = now + 0.4;
+    for (const b of [rack.bed, rack.bedWet]) {
+      b.gain.setValueAtTime(0, now);
+      b.gain.setTargetAtTime(1, t0, 2.5);
     }
+    startAir(ok ? rack : classic(rack), now + 0.1);
+    const seed = (Math.random() * 2 ** 32) >>> 0;
+    this.music = { composer: ok ? new Composer(seed) : new ClassicComposer(seed), t0 };
   }
 
   private sleep() {
@@ -144,7 +154,7 @@ export class Sound {
     const c: Cue = CUES[name];
     if (!this.admit(name, c.every, c.prio)) return false;
     const t = this.ctx!.currentTime + 0.01 + (a.delay ?? 0);
-    this.live.push({ ...playCue(this.rack!, c, t, { k: this.asked, ...a }), prio: c.prio });
+    this.live.push({ ...playCue(this.rack!, name, t, { k: this.asked, ...a }), prio: c.prio });
     if (c.prio) this.idleAt = Math.max(this.idleAt, t + 5);
     if (c.duck) this.duck(t, c.duck);
     return true;
@@ -192,7 +202,8 @@ export class Sound {
   private compose() {
     const m = this.music;
     if (!m || !this.on || !this.rack || this.ctx!.state !== 'running') return;
-    const desk = { ...this.rack, dry: this.rack.bed, wet: this.rack.bedWet };
-    for (const n of m.composer.take(this.ctx!.currentTime - m.t0 + AHEAD)) playNotes(desk, [{ ...n, at: 0 }], Math.max(this.ctx!.currentTime, m.t0 + n.at));
+    const desk = { ...(m.composer instanceof ClassicComposer ? classic(this.rack) : this.rack), dry: this.rack.bed, wet: this.rack.bedWet };
+    const now = this.ctx!.currentTime;
+    for (const n of m.composer.take(now - m.t0 + AHEAD)) if (m.t0 + n.at > now - LATE) playNotes(desk, [{ ...n, at: 0 }], Math.max(now, m.t0 + n.at));
   }
 }
