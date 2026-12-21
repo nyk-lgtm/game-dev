@@ -1,3 +1,8 @@
+import '@fontsource/fredoka/latin-500.css';
+import '@fontsource/fredoka/latin-600.css';
+import '@fontsource/nunito/latin-500.css';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-500-italic.css';
 import { installErrorOverlay } from '../shared/debug';
 import { randomSeed } from '../shared/rng';
 import { deserialize, newGame } from './core';
