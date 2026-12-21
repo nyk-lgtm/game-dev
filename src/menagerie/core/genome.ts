@@ -74,6 +74,40 @@ function randomParts(rng: Rng): Parts {
   };
 }
 
+/** gene tiers of a hatchling of each rarity */
+const BORN_TIERS: Record<Rarity, number[]> = {
+  common: [1],
+  uncommon: [2, 2],
+  rare: [2, 2, 1],
+  epic: [3, 3, 2, 2],
+  mythic: [4, 4, 3, 3],
+};
+/** rares and up are born mutated and marked, so they look special without the gene tiers that splicing would compound */
+const BORN_MUTATIONS: Record<Rarity, number> = { common: 0, uncommon: 0, rare: 1, epic: 2, mythic: 3 };
+const BORN_MARKING: Record<Rarity, number> = { common: 0, uncommon: 0, rare: 1, epic: 2, mythic: 3 };
+
+/** a rarity drawn from odds in %, no lower than `least` */
+export function rollRarity(rng: Rng, odds: Record<Rarity, number>, least: Rarity = 'common'): Rarity {
+  const pool = RARITIES.slice(rarityRank(least));
+  let x = rng.next() * pool.reduce((n, r) => n + odds[r], 0);
+  for (const r of pool) if ((x -= odds[r]) < 0) return r;
+  return pool[pool.length - 1];
+}
+
+/** gives a genome the genes, mutations and marking of a hatchling of rarity r; `trait` is always among them */
+export function bearRarity(g: Genome, r: Rarity, rng: Rng, trait?: Trait): Genome {
+  const tiers = rng.shuffle([...BORN_TIERS[r]]);
+  const traits: Trait[] = trait ? [trait] : [];
+  while (traits.length < tiers.length) {
+    const t = weightedTrait(rng);
+    if (!traits.includes(t)) traits.push(t);
+  }
+  g.genes = sortGenes(traits.map((t, i) => ({ trait: t, tier: tiers[i] })));
+  g.mutations = BORN_MUTATIONS[r];
+  g.marking = BORN_MARKING[r];
+  return g;
+}
+
 /** a common with one tier-1 gene; `trait` forces the gene */
 export function wildGenome(rng: Rng, family: Family, trait?: Trait, element?: Element): Genome {
   const el = rng.pick(ELEMENTS);
@@ -82,15 +116,14 @@ export function wildGenome(rng: Rng, family: Family, trait?: Trait, element?: El
   return { family, element: element ?? el, parts, genes: [{ trait: trait ?? t, tier: 1 }], mutations: 0, marking: 0 };
 }
 
-/** a nest egg: the parent's species with fresh minor parts and no genes */
+/** a nest egg: the parent's species with fresh minor parts and its own rarity */
 export function nestGenome(rng: Rng, parent: Genome): Genome {
   const g = wildGenome(rng, parent.family, undefined, parent.element);
-  g.genes = [];
   g.chimera = parent.chimera;
   if (!g.chimera) delete g.chimera;
   g.parts.head = parent.parts.head;
   g.parts.body = parent.parts.body;
-  return g;
+  return bearRarity(g, rollRarity(rng, TUNE.nestOdds), rng);
 }
 
 /** circular midpoint of two hues plus a little jitter */

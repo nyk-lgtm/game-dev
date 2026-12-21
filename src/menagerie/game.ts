@@ -256,7 +256,7 @@ export class Game {
         penChanged = true;
         const spliced = this.spliced.delete(c.id);
         if (!quiet) this.world.burst(spliced ? 'splice' : 'hatch', { id: c.id }, c.genome.element);
-        if (!quiet && (e.newSpecies || spliced)) this.reveals.push({ id: c.id, genome: c.genome, newSpecies: e.newSpecies, spliced });
+        if (!quiet && (e.newSpecies || spliced || C.rarityRank(C.rarityOf(c.genome)) >= 2)) this.reveals.push({ id: c.id, genome: c.genome, newSpecies: e.newSpecies, spliced });
         else if (!quiet) {
           this.float(c, 'hatched!', '#ffe9c9');
           this.sfx.call(c.genome, 'hatch', { delay: 0.18, pan: this.panOf(c.id) });
@@ -739,6 +739,8 @@ export class Game {
           return `<button class="card" data-f="${f}">${pt(portrait(g, 76, true))}<div class="nm">${cap(f)}</div><div class="price" data-cost></div></button>`;
         })
         .join('')}</div>
+      <div class="odds-line">${C.RARITIES.map((r) => `<span style="--rc:${RARITY_STYLE[r].color}"><b>${C.TUNE.wildOdds[r]}%</b>${RARITY_STYLE[r].label}</span>`).join('')}</div>
+      <div class="pity">${icon('sparkle')}<span>${C.eggsToRare(s) === 1 ? 'Your next egg is <b>rare or better</b>' : `Rare or better within <b>${C.eggsToRare(s)} eggs</b>, guaranteed`}</span></div>
       <div class="sec">Nest</div>
       <div class="nest-box"><span class="big-ico">${icon('nest')}</span><div class="txt"><b>${nest.length} of ${nc} waiting</b><br>Creatures with the Nester gene lay eggs here, even while you are away.
         <div class="nest-slots">${Array.from({ length: nc }, (_, i) => `<b>${i < nest.length ? icon('egg') : ''}</b>`).join('')}</div></div></div>

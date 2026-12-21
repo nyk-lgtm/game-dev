@@ -21,7 +21,7 @@ export const TUNE = {
   /** per bestiary star of the species */
   star: 0.1,
   /** cost_n = b · r^n */
-  egg: { b: 40, r: 1.12 },
+  egg: { b: 40, r: 1.25 },
   tile: { b: 50, r: 1.6 },
   nest: { b: 200, r: 1.9 },
   eggHatch: 5,
@@ -35,6 +35,11 @@ export const TUNE = {
   refund: 0.25,
   /** output multiplier for each family milestone reached */
   milestone: 2,
+  /** chance in % of each rarity from a bought egg, and from one laid in the nest */
+  wildOdds: { common: 45, uncommon: 33, rare: 18, epic: 3.5, mythic: 0.5 } as Record<Rarity, number>,
+  nestOdds: { common: 75, uncommon: 20, rare: 4.5, epic: 0.5, mythic: 0 } as Record<Rarity, number>,
+  /** at most this many bought eggs in a row below rare */
+  dryMax: 5,
   /** wild egg trait weights, in TRAITS order */
   traitWeights: [3, 1, 1, 1, 1, 1, 1],
 };
@@ -59,6 +64,9 @@ export const OPPOSED: Record<Element, Element> = {
   frost: 'moss',
   spark: 'tide',
 };
+
+/** egg price growth on islands saved before eggs had odds */
+export const OLD_EGG_R = 1.12;
 
 export const T_NEW = 0x6e6577, T_TILES = 0x74696c, T_EGG = 0x656767, T_NEST = 0x6e7374, T_SPLICE = 0x73706c;
 

@@ -4,7 +4,10 @@ import {
   FAMILIES,
   MAX_STARS,
   OPPOSED,
+  RARITIES,
+  TUNE,
   advance,
+  bearRarity,
   biomeFactor,
   bloomRate,
   buyEgg,
@@ -14,6 +17,7 @@ import {
   decodeGenome,
   deserialize,
   eggCost,
+  eggsToRare,
   encodeGenome,
   mergeGenes,
   nestCap,
@@ -22,6 +26,7 @@ import {
   place,
   rarityOf,
   release,
+  rollRarity,
   rngFor,
   serialize,
   speciesKey,
@@ -251,6 +256,46 @@ describe('menagerie core', () => {
     expect(decodeGenome(code.slice(1))).toBeNull();
     expect(decodeGenome(code.slice(0, 15) + '!')).toBeNull();
     expect(decodeGenome('')).toBeNull();
+  });
+
+  it('hatches every rarity from bought eggs near the shown odds, and a rare after a dry spell', () => {
+    for (const odds of [TUNE.wildOdds, TUNE.nestOdds]) expect(Object.values(odds).reduce((a, b) => a + b, 0)).toBeCloseTo(100);
+    const n = { common: 0, uncommon: 0, rare: 0, epic: 0, mythic: 0 };
+    for (let i = 0; i < 6000; i++) n[rollRarity(rngFor(5, i), TUNE.wildOdds)]++;
+    for (const r of RARITIES) expect(Math.abs(n[r] / 60 - TUNE.wildOdds[r])).toBeLessThan(2);
+    for (const r of RARITIES)
+      for (let i = 0; i < 40; i++) {
+        const rng = rngFor(6, i);
+        const g = bearRarity(wildGenome(rng, 'hopper'), r, rng, 'tender');
+        expect(rarityOf(g)).toBe(r);
+        expect(new Set(g.genes.map((x) => x.trait)).size).toBe(g.genes.length);
+        expect(g.genes.some((x) => x.trait === 'tender')).toBe(true);
+      }
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = newGame(seed);
+      let dry = 0;
+      for (let i = 0; i < 40; i++) {
+        s.bloom = 1e12;
+        const left = eggsToRare(s);
+        buyEgg(s, s.known[0]);
+        const good = RARITIES.indexOf(rarityOf(s.eggs[s.eggs.length - 1].genome)) >= 2;
+        if (left === 1) expect(good).toBe(true);
+        dry = good ? 0 : dry + 1;
+        expect(dry).toBeLessThanOrEqual(TUNE.dryMax);
+      }
+    }
+  });
+
+  it('opens an island from before eggs had odds: a similar price and a good next egg', () => {
+    const s = newGame(12);
+    s.bought.eggs = 40;
+    const old = JSON.parse(serialize(s));
+    delete old.dry;
+    const t = deserialize(JSON.stringify(old))!;
+    const was = 40 * 1.12 ** 40;
+    expect(eggCost(t)).toBeLessThanOrEqual(was);
+    expect(eggCost(t)).toBeGreaterThan(was / 1.3);
+    expect(eggsToRare(t)).toBe(1);
   });
 
   it('saves and loads, refusing other versions', () => {

@@ -108,6 +108,8 @@ export interface State {
   splices: number;
   /** mutation charge 0..CHARGE_MAX; full guarantees a mutation */
   charge: number;
+  /** bought eggs in a row that were below rare */
+  dry: number;
   bestiary: Record<string, BestiaryEntry>;
   /** families the player can buy eggs of */
   known: Family[];

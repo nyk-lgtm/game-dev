@@ -14,6 +14,7 @@ import {
   CHARGE_MAX,
   MAX_STARS,
   MILESTONES,
+  OLD_EGG_R,
   STATE_V,
   T_EGG,
   T_NEST,
@@ -34,6 +35,8 @@ import {
   spliceGenome,
   tierOf,
   wildGenome,
+  bearRarity,
+  rollRarity,
 } from './genome';
 import { biomeFactor, makeTiles, neighbourIndex } from './island';
 
@@ -64,6 +67,7 @@ export function newGame(seed: number): State {
     bought: { eggs: 0, tiles: 0, shrines: 0, nests: 0 },
     splices: 0,
     charge: CHARGE_MAX,
+    dry: 0,
     bestiary: {},
     known: [first, second],
   };
@@ -258,11 +262,17 @@ export function buyEgg(s: State, family: Family): ActionResult {
   if (s.bloom < cost) return fail(`Needs ${cost} Bloom`);
   s.bloom -= cost;
   const n = s.bought.eggs++;
-  const g = wildGenome(rngFor(s.seed, T_EGG, n), family, OPENING_TRAITS[n]);
+  const rng = rngFor(s.seed, T_EGG, s.nextId);
+  const rarity = rollRarity(rng, TUNE.wildOdds, s.dry >= TUNE.dryMax ? 'rare' : 'common');
+  s.dry = rarityRank(rarity) >= rarityRank('rare') ? 0 : s.dry + 1;
+  const g = bearRarity(wildGenome(rng, family), rarity, rng, OPENING_TRAITS[n]);
   const egg: Egg = { id: s.nextId++, genome: g, hatchAt: s.t + TUNE.eggHatch, from: 'shop' };
   s.eggs.push(egg);
   return { ok: true, events: [], id: egg.id };
 }
+
+/** bought eggs until one is sure to be rare or better, that one included */
+export const eggsToRare = (s: State): number => TUNE.dryMax + 1 - s.dry;
 
 /** hatches every egg in the nest now */
 export function collectNest(s: State): ActionResult {
@@ -404,7 +414,14 @@ export function deserialize(str: string): State | null {
     s.bought &&
     s.bestiary &&
     typeof s.bestiary === 'object';
-  return ok ? s : null;
+  if (!ok) return null;
+  // islands from before eggs had odds only ever hatched commons, so their next egg is a good one
+  if (s.dry === undefined) {
+    s.dry = TUNE.dryMax;
+    // prices climb faster now, so count fewer eggs as bought and the next one costs about what it did
+    s.bought.eggs = Math.min(s.bought.eggs, Math.max(OPENING_TRAITS.length, Math.floor((s.bought.eggs * Math.log(OLD_EGG_R)) / Math.log(TUNE.egg.r))));
+  }
+  return s;
 }
 
 export const highestRarity = (s: State): Rarity | null => {
