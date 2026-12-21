@@ -4,7 +4,7 @@ import { rarityOf } from '../core/genome';
 import { ELEMENTS, type Genome, type Rarity } from '../core/types';
 import { RARITY_STYLE } from '../render/palette';
 import type { CreatureRig, RigState } from './api';
-import { FAM } from './creature-families';
+import { FAM, type Plan } from './creature-families';
 import { Fx } from './creature-fx';
 import type { V3 } from './creature-geo';
 import { creatureMaterials, creatureUniforms, LIGHT, SHAPE, type CreatureUniforms } from './creature-mat';
@@ -40,12 +40,9 @@ const EL_FINISH: Record<Genome['element'], [number, number, number]> = {
 
 export const keyOf = (g: Genome): string => encodeGenome(g);
 
-/** geometry, bones and animation meta for a genome; pure (no WebGL) */
-export function buildModel(g: Genome): Model {
-  const key = keyOf(g);
-  const seed = hashStr(key);
-  const C = colorsOf(g);
-  const rb = new RB(g, C, seed);
+/** the body with every limb and the tail grown out of it, before the face, crest and scaling */
+export function growBody(g: Genome): { rb: RB; P: Plan; tip: V3; clear: number } {
+  const rb = new RB(g, colorsOf(g), hashStr(keyOf(g)));
   const front = FAM[g.family];
   const back = FAM[g.chimera ?? g.family];
   const p = g.parts;
@@ -60,7 +57,24 @@ export function buildModel(g: Genome): Model {
   m.root = root;
   m.body = body;
   m.head = head;
+  rb.core = P.body;
   front.body(rb, P, p.body % 6, body, head);
+  back.limbs(rb, P, p.limbs % 6, body);
+  const tip = tail(rb, P.tail, P.tailDir, back.tails[p.tail % 6], P.tailS);
+  return { rb, P, tip, clear };
+}
+
+/** geometry, bones and animation meta for a genome; pure (no WebGL) */
+export function buildModel(g: Genome): Model {
+  const key = keyOf(g);
+  const seed = hashStr(key);
+  const { rb, P, tip, clear } = growBody(g);
+  const C = rb.C;
+  const p = g.parts;
+  const front = FAM[g.family];
+  const back = FAM[g.chimera ?? g.family];
+  const m = rb.meta;
+  const head = m.head;
   if (!P.headIn) {
     const hv = p.head % 6;
     const seg: [number, number] = [15, 10];
@@ -69,17 +83,14 @@ export function buildModel(g: Genome): Model {
     if (hv === 5)
       for (const side of [-1, 1]) {
         const r = P.head.r;
-        rb.blob({ c: [P.head.c[0] + side * r[0] * 0.55, P.head.c[1] - r[1] * 0.35, P.head.c[2] + r[2] * 0.35], r: [r[0] * 0.42, r[1] * 0.36, r[2] * 0.4] }, C.main, head, { skin: 0.5, gloss: 0.6 }, [12, 9]);
+        rb.blob({ c: [P.head.c[0] + side * r[0] * 0.55, P.head.c[1] - r[1] * 0.35, P.head.c[2] + r[2] * 0.35], r: [r[0] * 0.42, r[1] * 0.36, r[2] * 0.4] }, C.main, head, { skin: 0.5, gloss: 0.6 }, [10, 7]);
       }
   }
   face(rb, P.head, head, p.head % 6, { ...P.face, mouthOn: P.snout });
   const ck = front.crests[p.crest % 6];
   crest(rb, P.head, head, ck);
   if (g.mutations >= 3) starStalk(rb, P.head, head);
-  back.limbs(rb, P, p.limbs % 6, body);
-  const tk = back.tails[p.tail % 6];
-  const tip = tail(rb, P.tail, P.tailDir, body, tk, P.tailS);
-  elementDecor(rb, P.spots, body, P.head, head, ck === 'fin' || ck === 'frill' || ck === 'lop' || P.headIn);
+  elementDecor(rb, P.spots, P.head, head, ck === 'fin' || ck === 'frill' || ck === 'lop' || P.headIn);
 
   // size: tall or long plans are scaled to read about as big
   const pos = rb.b.pos;
@@ -394,7 +405,7 @@ export function makeRig(g: Genome, o: RigOpts = {}): CreatureRig & { model: Mode
     // head: idle glances, sleepy droop, face the camera when turned
     const tilt = meta.tilt;
     head.rotation.y = (Math.sin(t * 0.45 + seed * 11) * 0.18 * (1 - W) * (1 - Z) - st.face * 0.35) * tilt;
-    head.rotation.x += (Math.sin(t * 0.9 + seed * 5) * 0.03 + Z * 0.2) * tilt;
+    head.rotation.x += (Math.sin(t * 0.9 + seed * 5) * 0.03 - 0.1 * (1 - Z) + Z * 0.2) * tilt;
     if (poked) head.rotation.z = Math.sin(p! * 6) * Math.exp(-p! * 2) * 0.22 * (tilt || 0.5);
     if (!tilt && poked) R.rotation.z += Math.sin(p! * 6) * Math.exp(-p! * 2) * 0.1;
 

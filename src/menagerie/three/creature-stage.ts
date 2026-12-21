@@ -53,7 +53,7 @@ function remember(key: string, url: string): string {
 }
 
 /** frames a box from a 3/4 front view, filling the square */
-function frame(cam: THREE.PerspectiveCamera, min: THREE.Vector3, max: THREE.Vector3, azim = -0.55, elev = 0.32, fill = 0.94): void {
+function frame(cam: THREE.PerspectiveCamera, min: THREE.Vector3, max: THREE.Vector3, azim = -0.42, elev = 0.3, fill = 0.94): void {
   const c = new THREE.Vector3().addVectors(min, max).multiplyScalar(0.5);
   const size = new THREE.Vector3().subVectors(max, min);
   const dir = new THREE.Vector3(Math.sin(azim) * Math.cos(elev), Math.sin(elev), Math.cos(azim) * Math.cos(elev));

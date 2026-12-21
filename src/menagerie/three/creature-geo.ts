@@ -136,7 +136,14 @@ export function deform(geo: THREE.BufferGeometry, fn: (v: THREE.Vector3) => void
   return smooth(geo);
 }
 
-export const ball = (w = 12, h = 8): THREE.BufferGeometry => new THREE.SphereGeometry(1, w, h);
+const balls = new Map<number, THREE.BufferGeometry>();
+
+/** a shared unit sphere: read it, never bend it */
+export function ball(w = 12, h = 8): THREE.BufferGeometry {
+  let g = balls.get(w * 100 + h);
+  if (!g) balls.set(w * 100 + h, (g = new THREE.SphereGeometry(1, w, h)));
+  return g;
+}
 
 /** front half of a unit sphere (+z), for things set into a surface */
 export function cap(w = 10, h = 4): THREE.BufferGeometry {
@@ -219,6 +226,7 @@ export function leaf(len: number, w: number, t: number, curl = 0, round = 0.75, 
 /** tube along a smooth curve; radius r(t) with t 0..1; caps a blunt end with a dome */
 export function tube(pts: V3[], r: (t: number) => number, seg = 6, radial = 5, capEnd = false): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  curve.arcLengthDivisions = 24;
   const frames = curve.computeFrenetFrames(seg, false);
   const pos: number[] = [];
   const nor: number[] = [];
@@ -240,7 +248,7 @@ export function tube(pts: V3[], r: (t: number) => number, seg = 6, radial = 5, c
   for (let i = 0; i < seg; i++)
     for (let j = 0; j < radial; j++) {
       const a = i * (radial + 1) + j, b = a + radial + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
     }
   if (capEnd) {
     const T = frames.tangents[seg];
@@ -249,7 +257,7 @@ export function tube(pts: V3[], r: (t: number) => number, seg = 6, radial = 5, c
     pos.push(P.x + T.x * rr * 0.6, P.y + T.y * rr * 0.6, P.z + T.z * rr * 0.6);
     nor.push(T.x, T.y, T.z);
     const ring = seg * (radial + 1);
-    for (let j = 0; j < radial; j++) idx.push(ring + j, c, ring + j + 1);
+    for (let j = 0; j < radial; j++) idx.push(ring + j, ring + j + 1, c);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

@@ -6,7 +6,8 @@ import { RARITY_STYLE } from './render/palette';
 import type { CreatureRig, EggRig, RigState } from './three/api';
 import { buildCreature, buildEgg, createShowcase, eggPortrait, portrait } from './three/creature';
 import { lathe, Builder } from './three/creature-geo';
-import { creatureMaterials, creatureUniforms } from './three/creature-mat';
+import { applyLight, creatureMaterials, creatureUniforms, STUDIO } from './three/creature-mat';
+import { makeRig } from './three/creature-rig';
 
 const q = new URLSearchParams(location.search);
 const seed = Number(q.get('seed') ?? 1) >>> 0;
@@ -369,6 +370,60 @@ function grids(): void {
   }
 }
 
+// ---------------------------------------------------------------- contact sheet
+
+/** plain commons, families down and seeds across, in one canvas; ?view=front|low|back|game &state=idle|walk|held|sleepy|poke &px= &n= &chim=1 &var=limbs &el= &hue= &<slot>= */
+function sheet(): void {
+  const px = Number(q.get('px') ?? 150);
+  const n = Number(q.get('n') ?? 6);
+  const steps = Number(q.get('steps') ?? 24);
+  const state = q.get('state') ?? 'idle';
+  const slot = q.get('var') as (typeof PART_SLOTS)[number] | null;
+  const [az, el] = ({ front: [-0.45, 0.2], low: [-1.15, -0.04], back: [2.5, 0.25], game: [0, 0.7] } as Record<string, [number, number]>)[q.get('view') ?? 'front'];
+  const fams = onlyFam ? [onlyFam] : FAMILIES;
+  const canvas = document.createElement('canvas');
+  canvas.id = 'sheet';
+  root.appendChild(canvas);
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  r.setSize(px * n, px * fams.length);
+  r.setClearColor(0xa9d8c8, 1);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.clear();
+  r.setScissorTest(true);
+  applyLight(STUDIO);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(20, 1, 0.1, 30);
+  cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(4.4);
+  cam.position.y += 0.56;
+  cam.lookAt(0, 0.56, 0);
+  fams.forEach((f, row) => {
+    for (let i = 0; i < n; i++) {
+      const g = randomGenome(new Rng((seed + (slot ? 0 : i)) * 101 + FAMILIES.indexOf(f)), f);
+      g.genes = [{ trait: TRAITS[0], tier: 1 }];
+      if (slot) g.parts[slot] = i % 6;
+      // ?el=spark&crest=0&tail=3&hue=50 pins what a lookalike check needs
+      const el = q.get('el') as Genome['element'] | null;
+      if (el) g.element = el;
+      for (const k of [...PART_SLOTS, 'hue', 'hue2'] as const) if (q.has(k)) g.parts[k] = Number(q.get(k));
+      if (q.get('chim')) g.chimera = FAMILIES[(FAMILIES.indexOf(f) + 1 + (i % 7)) % 8];
+      const rig = makeRig(g, { still: true });
+      const st: RigState = { walk: state === 'walk' ? 1 : 0, held: state === 'held', sleepy: state === 'sleepy', facing: 0 };
+      for (let k = 0; k < steps; k++) {
+        if (state === 'poke') st.poke = k * 0.04;
+        rig.update(k * 0.04, 0.04, st);
+      }
+      scene.add(rig.root);
+      const y = (fams.length - 1 - row) * px;
+      r.setViewport(i * px, y, px, px);
+      r.setScissor(i * px, y, px, px);
+      r.render(scene, cam);
+      scene.remove(rig.root);
+      rig.dispose();
+    }
+  });
+  info.sheet = true;
+}
+
 const nav = document.createElement('div');
 nav.className = 'note';
 nav.innerHTML = `seed ${seed} · <a href="?seed=${seed + 1}">next set</a> · <a href="?seed=${seed}&only=grids">grids only</a> · <a href="?seed=${seed}&only=live">live only</a>`;
@@ -378,3 +433,4 @@ if (!only || only === 'live') liveStage();
 if (!only || only === 'live' || only === 'show') showcase();
 if (!only || only === 'grids') grids();
 if (only === 'fam') grids();
+if (only === 'sheet') sheet();

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { rarityOf } from '../core/genome';
 import type { Genome } from '../core/types';
 import { creaturePalette, ELEMENT_COLORS } from '../render/palette';
-import { add3, aim, arc, ball, Builder, cap, disc, cone, crystal, deform, dirOf, lathe, leaf, lumpy, mat, onSurface, tube, type Look, type Paint, type V3 } from './creature-geo';
+import { add3, aim, arc, ball, Builder, cap, disc, cone, crystal, deform, dirOf, lathe, leaf, lerp3, lumpy, mat, onSurface, tube, type Look, type Paint, type V3 } from './creature-geo';
 
 export const css = (s: string): THREE.Color => new THREE.Color().setStyle(s);
 const rgbC = (c: [number, number, number]): THREE.Color => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
@@ -50,7 +51,7 @@ export function colorsOf(g: Genome): Colors {
     eye: css(pal.eye),
     iris: css(pal.iris[0]),
     irisOdd: css(pal.elem[0]),
-    cheek: g.element === 'spark' ? css('hsl(14,100%,66%)') : css(frost ? 'hsl(330,85%,80%)' : 'hsl(350,92%,74%)').lerp(main, 0.18),
+    cheek: css(frost ? 'hsl(330,85%,80%)' : 'hsl(350,92%,74%)').lerp(main, 0.18),
     inner: css('hsl(345,85%,82%)').lerp(css(pal.acc[0]), 0.35),
     white: css('#ffffff'),
     dark: css(pal.dark[1]),
@@ -108,9 +109,19 @@ export interface RigMeta {
   bodyR: V3;
 }
 
+/** where a part grows out of the body: pivot sunk under the skin, the skin point above it, and the bone that carries both */
+export interface Joint {
+  p: V3;
+  s: V3;
+  n: V3;
+  bone: number;
+}
+
 export class RB {
   b = new Builder();
   bones: BoneSpec[] = [];
+  /** triangles of the body as built, so joints follow whatever shape it was bent into */
+  private torso: { a: number; b: number; c: number; bone: number }[] = [];
   meta: RigMeta;
   rnd: () => number;
   odd: boolean;
@@ -138,6 +149,75 @@ export class RB {
   put(geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.Color, bone: number, look?: Look, paint?: Paint): void {
     this.b.add(geo, m, c, bone, look, paint);
   }
+
+  /** like put, for the body itself: joints are cast against it */
+  flesh(geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.Color, bone: number, look?: Look, paint?: Paint): void {
+    const from = this.b.opaque.length;
+    this.put(geo, m, c, bone, look, paint);
+    const I = this.b.opaque;
+    for (let i = from; i < I.length; i += 3) this.torso.push({ a: I[i] * 3, b: I[i + 1] * 3, c: I[i + 2] * 3, bone });
+  }
+
+  /** first and last crossing of the body along a ray (d normalised) */
+  private cast(o: V3, d: V3): { t: number; far: number; n: V3; bone: number } | null {
+    const P = this.b.pos;
+    let near = Infinity, far = -Infinity, bone = -1;
+    let n: V3 = [0, 1, 0];
+    for (const f of this.torso) {
+      const { a, b, c } = f;
+      const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2];
+      const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
+      const hx = d[1] * e2z - d[2] * e2y, hy = d[2] * e2x - d[0] * e2z, hz = d[0] * e2y - d[1] * e2x;
+      const det = e1x * hx + e1y * hy + e1z * hz;
+      if (Math.abs(det) < 1e-12) continue;
+      const sx = o[0] - P[a], sy = o[1] - P[a + 1], sz = o[2] - P[a + 2];
+      const u = (sx * hx + sy * hy + sz * hz) / det;
+      if (u < -1e-6 || u > 1 + 1e-6) continue;
+      const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+      const v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+      if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+      if (t < 0) continue;
+      if (t < near) {
+        near = t;
+        bone = f.bone;
+        const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        n = [nx / l, ny / l, nz / l];
+      }
+      if (t > far) far = t;
+    }
+    return bone < 0 ? null : { t: near, far, n, bone };
+  }
+
+  /** a joint on the body skin seen from `from` along `dir`, its pivot `sink` deep; slides toward the middle when the ray misses */
+  joint(from: V3, dir: V3, sink: number): Joint {
+    const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+    const d: V3 = [dir[0] / l, dir[1] / l, dir[2] / l];
+    const { c: C, r: R } = this.core;
+    const near = (v: number, i: number) => Math.max(C[i] - R[i] * 0.7, Math.min(C[i] + R[i] * 0.7, v));
+    const t = (C[0] - from[0]) * d[0] + (C[1] - from[1]) * d[1] + (C[2] - from[2]) * d[2];
+    const q = add3(from, d, t);
+    const mid: V3 = [0, near(q[1], 1), near(q[2], 2)];
+    for (let k = 0; k < 8; k++) {
+      const o = add3(lerp3(q, mid, k / 8), d, -4);
+      const h = this.cast(o, d);
+      if (!h) continue;
+      const s = add3(o, d, h.t);
+      const chord = h.far - h.t;
+      // graze: too thin here to hold a joint
+      if (chord < sink * 1.6 && k < 7) continue;
+      const deep = Math.min(sink, chord * 0.5);
+      // half along the ray, half along the skin's inward normal, so steep flanks still end up well inside
+      const inn: V3 = [d[0] - h.n[0], d[1] - h.n[1], d[2] - h.n[2]];
+      const il = Math.hypot(inn[0], inn[1], inn[2]) || 1;
+      return { p: add3(s, inn, deep / (il * Math.max(0.5, -(inn[0] * h.n[0] + inn[1] * h.n[1] + inn[2] * h.n[2]) / il))), s, n: h.n, bone: h.bone };
+    }
+    return { p: mid, s: mid, n: [0, -1, 0], bone: this.meta.body };
+  }
+
+  /** the body's rough extent, set once the plan is known */
+  core: Ellip = { c: [0, 0.3, 0], r: [0.2, 0.2, 0.2] };
 
   /** ellipsoid blob */
   blob(e: Ellip, c: THREE.Color, bone: number, look?: Look, seg: [number, number] = [16, 12], paint?: Paint): void {
@@ -229,9 +309,9 @@ export function face(rb: RB, H: Ellip, headBone: number, v: number, o: FaceOpts 
     if (f.eye === 'sparkle') hi(-0.38, 0.32, 0.11);
     if (f.eye === 'doe') {
       for (const k of [0, 1]) {
-        const a = side * (0.95 + k * 0.4);
+        const a = side * (0.8 + k * 0.45);
         const s0 = add3(eyeC, [side * ew * 0.85, eh * (0.55 - k * 0.25), ed * 0.2]);
-        rb.put(tube([s0, add3(s0, [Math.sin(a) * ew * 0.55, Math.cos(a) * ew * 0.45 + ew * 0.1, ed * 0.3])], (t) => ew * 0.09 * (1 - t * 0.7), 3, 4), new THREE.Matrix4(), dark, eb, { gloss: 0.3 });
+        rb.put(tube([s0, add3(s0, [Math.sin(a) * ew * 0.3, Math.cos(a) * ew * 0.26 + ew * 0.06, -ed * 0.1])], (t) => ew * 0.11 * (1 - t * 0.6), 2, 5, true), new THREE.Matrix4(), dark, eb, { gloss: 0.3 });
       }
     }
     if (f.eye === 'sleepy') {
@@ -253,8 +333,7 @@ export function face(rb: RB, H: Ellip, headBone: number, v: number, o: FaceOpts 
     if (f.blush > 0) {
       const bq = onSurface(H.c, H.r, dirOf(side * (yaw + 0.24), pitch - 0.32));
       const bm = aim(add3(bq.p, bq.n, -R * 0.03), bq.n, [ew * 1.05 * f.blush, eh * 0.42 * Math.min(1.2, f.blush), R * 0.05]);
-      // spark cheeks are the electric pads, so they glow
-      rb.put(cap(10, 3), bm, C.cheek, headBone, rb.el === 'spark' ? { gloss: 0.5, glow: 0.45 } : { gloss: 0.15 });
+      rb.put(cap(10, 3), bm, C.cheek, headBone, { gloss: 0.15 });
     }
   }
   if (o.noMouth) {
@@ -264,7 +343,7 @@ export function face(rb: RB, H: Ellip, headBone: number, v: number, o: FaceOpts 
   }
   const ME = o.mouthOn ?? H;
   const mp = onSurface(ME.c, ME.r, dirOf(0, o.mouthPitch ?? pitch - 0.42));
-  const mR = R * 0.085 * sc;
+  const mR = R * 0.105 * sc;
   const mb = rb.bone('mouth', headBone, mp.p);
   rb.meta.mouth = mb;
   const mm = aim(add3(mp.p, mp.n, R * 0.005), mp.n, 1);
@@ -297,7 +376,9 @@ export function face(rb: RB, H: Ellip, headBone: number, v: number, o: FaceOpts 
 
 export type CrestKind =
   | 'antennae' | 'antenna' | 'bunny' | 'lop' | 'cat' | 'bear' | 'horns' | 'unicorn' | 'antlers' | 'sprout' | 'flower'
-  | 'tulip' | 'mushroom' | 'tuft' | 'fin' | 'crown' | 'frill' | 'feathers' | 'leaves' | 'bobble';
+  | 'tulip' | 'mushroom' | 'tuft' | 'fin' | 'crown' | 'frill' | 'feathers' | 'leaves' | 'bobble'
+  /** hopper versions of antenna and unicorn: a hopper always has ears */
+  | 'bobears' | 'hornears';
 
 const glassy = (rb: RB): boolean => rb.el === 'frost';
 
@@ -328,10 +409,13 @@ function bobbleLook(rb: RB): { c: THREE.Color; look: Look } {
 export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1): void {
   const C = rb.C;
   const R = H.r[1] * scale;
-  const top = onSurface(H.c, H.r, [0, 1, 0.08]);
+  const top0 = onSurface(H.c, H.r, [0, 1, 0.08]);
+  const top = { p: add3(top0.p, top0.n, -R * 0.07), n: top0.n };
   const pair = (yaw: number, pitch: number, f: (p: V3, n: V3, side: number, bone: number) => void) => {
     for (const side of [-1, 1]) {
-      const { p, n } = onSurface(H.c, H.r, dirOf(side * yaw, pitch));
+      const q = onSurface(H.c, H.r, dirOf(side * yaw, pitch));
+      // rooted under the skin, so a wiggle never lifts the base off
+      const n = q.n, p = add3(q.p, n, -R * 0.1);
       const eb = rb.bone(side < 0 ? 'earL' : 'earR', head, p);
       rb.meta.ears.push({ bone: eb, side });
       f(p, n, side, eb);
@@ -343,12 +427,20 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
     return b;
   };
   switch (kind) {
+    case 'bobears':
+      crest(rb, H, head, 'bear', scale);
+      crest(rb, H, head, 'bobble', scale);
+      return;
+    case 'hornears':
+      crest(rb, H, head, 'lop', scale * 0.92);
+      crest(rb, H, head, 'unicorn', scale * 0.8);
+      return;
     case 'antennae':
       pair(0.42, 1.05, (p, _n, s, b) => {
         const tip: V3 = add3(p, [s * R * 0.32, R * 0.72, R * 0.12]);
-        rb.put(tube([add3(p, [0, -R * 0.05, 0]), add3(p, [s * R * 0.08, R * 0.4, 0]), tip], () => R * 0.045, 8, 5), new THREE.Matrix4(), C.shade, b, { gloss: 0.4 });
+        rb.put(tube([add3(p, [0, -R * 0.05, 0]), add3(p, [s * R * 0.08, R * 0.4, 0]), tip], (t) => R * (0.085 - t * 0.035), 8, 6), new THREE.Matrix4(), C.main, b, { gloss: 0.4 });
         const bl = bobbleLook(rb);
-        rb.put(ball(8, 6), mat(tip, [0, 0, 0], R * 0.13), bl.c, b, bl.look);
+        rb.put(ball(8, 6), mat(tip, [0, 0, 0], R * 0.16), bl.c, b, bl.look);
       });
       return;
     case 'antenna':
@@ -359,10 +451,10 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
       const pts: V3[] = kind === 'bobble'
         ? [add3(p, [0, -R * 0.05, 0]), add3(p, [0, R * h * 0.6, 0]), add3(p, [0, R * h, R * 0.04])]
         : [add3(p, [0, -R * 0.05, 0]), add3(p, [0, R * 0.4, -R * 0.06]), add3(p, [0, R * 0.7, R * 0.06]), add3(p, [0, R * 0.62, R * 0.28])];
-      rb.put(tube(pts, () => R * 0.05, 10, 5), new THREE.Matrix4(), kind === 'bobble' ? C.main : C.shade, b, { gloss: 0.4, skin: 0.5 });
+      rb.put(tube(pts, (t) => R * (0.1 - t * 0.045), 10, 6), new THREE.Matrix4(), C.main, b, { gloss: 0.4, skin: 0.5 });
       const bl = bobbleLook(rb);
       const end = pts[pts.length - 1];
-      rb.put(ball(8, 6), mat(end, [0, 0, 0], R * (kind === 'bobble' ? 0.17 : 0.15)), rb.el === 'tide' ? C.elemLight : bl.c, b, rb.el === 'tide' ? { glow: 0.8 } : bl.look);
+      rb.put(ball(8, 6), mat(end, [0, 0, 0], R * (kind === 'bobble' ? 0.19 : 0.17)), rb.el === 'tide' ? C.elemLight : bl.c, b, rb.el === 'tide' ? { glow: 0.8 } : bl.look);
       return;
     }
     case 'bunny':
@@ -371,23 +463,28 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
       const lop = kind === 'lop', cat = kind === 'cat';
       pair(lop ? 1.15 : cat ? 0.62 : 0.35, lop ? 0.55 : cat ? 0.95 : 1.05, (p, n, s, b) => {
         const dir: V3 = lop ? [s * 0.55, -0.35, 0.2] : cat ? add3([s * 0.35, 1, 0.05], n, 0.25) : [s * 0.25, 1, -0.08];
-        const len = lop ? R * 0.95 : cat ? R * 0.55 : R * 1.15;
-        const m = aim(add3(p, n, -R * 0.06), dir, 1, lop ? [s, 0.2, 1] : [0, 0, 1]);
+        const len = lop ? R * 1.05 : cat ? R * 0.66 : R * 1.2;
+        const m = aim(add3(p, n, -R * (cat ? 0.06 : 0.04)), dir, 1, lop ? [s, 0.2, 1] : [0, 0, 1]);
         if (cat) {
-          rb.put(deform(cone(R * 0.3, len, 10), (v) => v.set(v.x, v.y, v.z * 0.45)), m.clone().multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0])), C.main, b, BARE);
-          rb.put(deform(cone(R * 0.18, len * 0.7, 8), (v) => v.set(v.x, v.y, v.z * 0.3)), m.clone().multiply(mat([0, -R * 0.07, 0.02 * R], [Math.PI / 2, 0, 0])), C.inner, b, { gloss: 0.3 });
+          // plump triangles with a soft tip
+          const tri = (w: number, h: number, flat: number) =>
+            deform(lathe([[w, 0], [w * 0.97, h * 0.2], [w * 0.72, h * 0.55], [w * 0.3, h * 0.88], [0.0001, h]], 12), (v) => v.set(v.x, v.y, v.z * flat));
+          const stand = m.multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
+          rb.put(tri(R * 0.32, len, 0.5), stand, C.main, b, BARE);
+          rb.put(tri(R * 0.2, len * 0.7, 0.4), stand.clone().multiply(mat([0, len * 0.16, R * 0.105], [-0.1, 0, 0])), C.inner, b, { gloss: 0.3 });
           return;
         }
-        rb.put(leaf(len, R * 0.26, R * 0.12, 0, 0.6, [8, 6]), m, C.main, b, BARE);
-        rb.put(leaf(len * 0.8, R * 0.15, R * 0.06, 0, 0.6, [6, 5]), m.clone().multiply(mat([0, lop ? -R * 0.07 : R * 0.07, len * 0.1])), C.inner, b, { gloss: 0.3 });
+        rb.put(leaf(len, R * 0.29, R * 0.15, 0, 0.42, [9, 7]), m, C.main, b, BARE);
+        rb.put(leaf(len * 0.76, R * 0.17, R * 0.08, 0, 0.5, [7, 5]), m.clone().multiply(mat([0, lop ? -R * 0.09 : R * 0.09, len * 0.14])), C.inner, b, { gloss: 0.3 });
       });
       return;
     }
     case 'bear':
       pair(0.78, 0.82, (p, n, _s, b) => {
-        const m = aim(add3(p, n, R * 0.04), add3(n, [0, 0.4, 0]), 1, [0, 1, 0]);
-        rb.put(ball(8, 6), m.clone().multiply(mat([0, 0, 0], [0, 0, 0], [R * 0.26, R * 0.26, R * 0.13])), C.main, b, BARE);
-        rb.put(ball(6, 5), m.clone().multiply(mat([0, -R * 0.02, R * 0.07], [0, 0, 0], [R * 0.15, R * 0.15, R * 0.07])), C.inner, b, { gloss: 0.3 });
+        // round discs facing forward, a third sunk into the head
+        const m = aim(add3(p, n, R * 0.2), [n[0] * 0.35, 0.18, 1], 1, [0, 1, 0]);
+        rb.put(ball(10, 7), m.clone().multiply(mat([0, 0, 0], [0, 0, 0], [R * 0.31, R * 0.31, R * 0.15])), C.main, b, BARE);
+        rb.put(ball(8, 5), m.clone().multiply(mat([0, 0, R * 0.085], [0, 0, 0], [R * 0.19, R * 0.19, R * 0.08])), C.main.clone().lerp(C.inner, 0.6), b, { gloss: 0.3 });
       });
       return;
     case 'horns':
@@ -398,19 +495,19 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
           rb.put(crystal(R * 0.12, R * 0.62, 5), aim(base, [s * 0.5, 1, -0.1], 1, [0, 0, 1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0])), C.elemLight, b, { glass: true, gloss: 1 });
           return;
         }
-        rb.put(tube(pts, (t) => R * 0.11 * (1 - t * 0.85), 6, 5), new THREE.Matrix4(), C.horn, b, { gloss: 0.7 }, tipPaint(rb, C.horn, R * 0.8, base));
+        rb.put(tube(pts, (t) => R * 0.16 * (1 - t * 0.75), 6, 7, true), new THREE.Matrix4(), C.horn, b, { gloss: 0.7 }, tipPaint(rb, C.horn, R * 0.8, base));
       });
       return;
     case 'unicorn': {
       const b = single();
       const p = onSurface(H.c, H.r, [0, 1, 0.45]);
-      const m = aim(add3(p.p, p.n, -R * 0.06), [0, 1, 0.35], 1, [0, 0, -1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
+      const m = aim(add3(p.p, p.n, -R * 0.12), [0, 1, 0.35], 1, [0, 0, -1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
       if (glassy(rb)) {
         rb.put(crystal(R * 0.15, R * 0.8, 6), m, C.elemLight, b, { glass: true, gloss: 1 });
         return;
       }
       const L = R * 0.8;
-      rb.put(lathe(Array.from({ length: 9 }, (_, i) => [R * 0.14 * (1 - i / 8) * (i % 2 ? 0.86 : 1), (i / 8) * L] as [number, number]), 10), m, C.horn.clone().lerp(C.elemLight, 0.35), b, { gloss: 0.9 }, tipPaint(rb, C.horn, L));
+      rb.put(lathe(Array.from({ length: 9 }, (_, i) => [R * 0.18 * (1 - i / 8) * (i % 2 ? 0.86 : 1), (i / 8) * L] as [number, number]), 10), m, C.horn.clone().lerp(C.elemLight, 0.35), b, { gloss: 0.9 }, tipPaint(rb, C.horn, L));
       return;
     }
     case 'antlers':
@@ -419,10 +516,10 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
         const look: Look = glassy(rb) ? { glass: true, gloss: 1 } : { gloss: 0.4 };
         const a = add3(p, [s * R * 0.25, R * 0.45, -R * 0.05]);
         const tip = add3(p, [s * R * 0.4, R * 0.9, -R * 0.12]);
-        rb.put(tube([p, a, tip], (t) => R * 0.07 * (1 - t * 0.6), 5, 5), new THREE.Matrix4(), c, b, look, tipPaint(rb, c, R, p));
-        rb.put(tube([a, add3(a, [s * R * 0.28, R * 0.18, R * 0.05]), add3(a, [s * R * 0.4, R * 0.36, R * 0.1])], (t) => R * 0.055 * (1 - t * 0.6), 6, 5), new THREE.Matrix4(), c, b, look);
+        rb.put(tube([p, a, tip], (t) => R * 0.12 * (1 - t * 0.5), 5, 6, true), new THREE.Matrix4(), c, b, look, tipPaint(rb, c, R, p));
+        rb.put(tube([a, add3(a, [s * R * 0.28, R * 0.18, R * 0.05]), add3(a, [s * R * 0.4, R * 0.36, R * 0.1])], (t) => R * 0.085 * (1 - t * 0.45), 5, 6, true), new THREE.Matrix4(), c, b, look);
         const m2 = add3(p, [s * R * 0.13, R * 0.2, 0]);
-        rb.put(tube([m2, add3(m2, [-s * R * 0.04, R * 0.22, R * 0.1])], (t) => R * 0.05 * (1 - t * 0.6), 4, 5), new THREE.Matrix4(), c, b, look);
+        rb.put(tube([m2, add3(m2, [-s * R * 0.04, R * 0.22, R * 0.1])], (t) => R * 0.08 * (1 - t * 0.45), 4, 6, true), new THREE.Matrix4(), c, b, look);
       });
       return;
     case 'sprout':
@@ -437,14 +534,14 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
       for (let i = 0; i < 3; i++) {
         const a = (i - 1) * 0.55;
         const m = aim(add3(top.p, [0, -R * 0.05, R * 0.04]), [Math.sin(a) * 0.6, 1, 0.25], 1, [0, 0, 1]);
-        rb.put(leaf(R * (0.55 - Math.abs(i - 1) * 0.12), R * 0.13, R * 0.08, -R * 0.25, 0.7, [6, 5]), m, i === 1 ? C.acc : C.main, b, i === 1 ? { gloss: 0.5 } : BARE);
+        rb.put(leaf(R * (0.66 - Math.abs(i - 1) * 0.14), R * 0.17, R * 0.12, -R * 0.25, 0.5, [7, 5]), m, i === 1 ? C.acc : C.main, b, i === 1 ? { gloss: 0.5 } : BARE);
       }
       return;
     }
     case 'fin': {
       const b = single();
-      const m = aim(add3(top.p, [0, -R * 0.08, R * 0.1]), [0, 0.65, -1], 1, [1, 0, 0]);
-      const g = leaf(R * 1.05, R * 0.42, R * 0.05, 0, 0.55, [8, 6]);
+      const m = aim(add3(top.p, [0, -R * 0.12, R * 0.14]), [0, 0.65, -1], 1, [1, 0, 0]);
+      const g = leaf(R * 1.05, R * 0.46, R * 0.09, 0, 0.45, [9, 6]);
       rb.put(g, m, C.acc, b, finLook(rb), finPaint(rb));
       return;
     }
@@ -456,23 +553,19 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
         const c = rb.el === 'spark' ? C.elem : C.acc;
         const m = aim(add3(q.p, q.n, -R * 0.06), add3(q.n, [0, 0.6, 0]), 1, [0, 0, 1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
         if (glassy(rb)) rb.put(crystal(R * 0.1, R * (0.42 - Math.abs(i - 2) * 0.06), 4), m, C.elemLight, b, { glass: true, gloss: 1 });
-        else rb.put(cone(R * 0.1, R * (0.4 - Math.abs(i - 2) * 0.07), 6), m, c, b, { gloss: 0.8 }, tipPaint(rb, c, R * 0.4));
+        else rb.put(lathe([[R * 0.15, 0], [R * 0.13, R * 0.12], [R * 0.05, R * (0.42 - Math.abs(i - 2) * 0.07)], [0.0001, R * (0.45 - Math.abs(i - 2) * 0.07)]], 8), m, c, b, { gloss: 0.8 }, tipPaint(rb, c, R * 0.4));
       }
       return;
     }
     case 'frill':
-      pair(1.2, 0.25, (p, _n, s, b) => {
-        for (let i = 0; i < 3; i++) {
-          const a = (i - 1) * 0.5;
-          const d: V3 = [s * Math.cos(a) * 0.9, Math.sin(a) + 0.35, -0.25];
-          const end = add3(p, d, R * 0.55);
-          const g = tube([add3(p, d, -R * 0.05), add3(p, d, R * 0.3), end], (t) => R * (0.06 + 0.035 * Math.abs(Math.sin(t * 14))), 7, 5);
-          rb.put(g, new THREE.Matrix4(), C.acc, b, { gloss: 0.5 }, rb.el === 'tide' || rb.el === 'spark' ? (l, out) => {
-            const t = Math.min(1, l.distanceTo(new THREE.Vector3(p[0], p[1], p[2])) / (R * 0.6));
-            out.c.lerp(C.elemLight, t * 0.6);
-            out.glow = t * 0.4;
-          } : undefined);
-        }
+      // two soft lobes a side
+      pair(1.25, 0.12, (p, _n, s, b) => {
+        for (const [up, len] of [[0.75, 0.78], [-0.12, 0.62]] as const)
+          rb.put(leaf(R * len, R * 0.2, R * 0.1, R * 0.1, 0.42, [8, 6]), aim(add3(p, [-s * R * 0.04, 0, 0]), [s, up, -0.35], 1, [0, 1, 0]), C.acc, b, { gloss: 0.6 }, (l, out) => {
+            const t = THREE.MathUtils.smoothstep(l.z / (R * len), 0.15, 0.9);
+            out.c.copy(C.main).lerp(C.acc, Math.min(1, t * 2.5)).lerp(C.elemLight, t * 0.45);
+            if (rb.el === 'tide' || rb.el === 'spark') out.glow = t * 0.3;
+          });
       });
       return;
     case 'feathers': {
@@ -480,7 +573,7 @@ export function crest(rb: RB, H: Ellip, head: number, kind: CrestKind, scale = 1
       for (let i = 0; i < 3; i++) {
         const a = (i - 1) * 0.35;
         const m = aim(add3(top.p, [0, -R * 0.05, R * 0.15]), [Math.sin(a) * 0.5, 1, -0.4 + Math.abs(i - 1) * 0.1], 1, [0, 0, 1]);
-        rb.put(leaf(R * (0.75 - Math.abs(i - 1) * 0.18), R * 0.12, R * 0.04, -R * 0.2, 0.55, [6, 5]), m, i === 1 ? C.acc : C.accDark, b, { gloss: 0.5 }, tipPaint(rb, C.acc, R * 0.7));
+        rb.put(leaf(R * (0.8 - Math.abs(i - 1) * 0.18), R * 0.17, R * 0.07, -R * 0.2, 0.45, [7, 5]), m, i === 1 ? C.acc : C.accDark, b, { gloss: 0.5 }, tipPaint(rb, C.acc, R * 0.7));
       }
       return;
     }
@@ -510,9 +603,9 @@ export function plantTop(rb: RB, p: V3, n: V3, bone: number, kind: CrestKind, R:
   if (kind === 'sprout' || kind === 'tulip' || kind === 'flower') {
     const h = kind === 'sprout' ? R * 0.35 : R * 0.42;
     const end = add3(p, up, h);
-    rb.put(tube([add3(p, up, -R * 0.05), add3(p, [0.02, h * 0.6, 0]), end], () => R * 0.04, 6, 5), new THREE.Matrix4(), C.leaf.clone().multiplyScalar(0.85), bone, { gloss: 0.4 });
+    rb.put(tube([add3(p, up, -R * 0.05), add3(p, [0.02, h * 0.6, 0]), end], (t) => R * (0.085 - t * 0.03), 6, 6), new THREE.Matrix4(), C.leaf.clone().multiplyScalar(0.85), bone, { gloss: 0.4 });
     if (kind === 'sprout') {
-      for (const s of [-1, 1]) rb.put(leaf(R * 0.5, R * 0.2, R * 0.05, R * 0.12, 0.7, [6, 5]), aim(end, [s, 0.5, 0.1], 1, [0, 1, 0]), C.leaf, bone, { gloss: 0.4 });
+      for (const s of [-1, 1]) rb.put(leaf(R * 0.58, R * 0.25, R * 0.07, R * 0.12, 0.6, [7, 5]), aim(end, [s, 0.5, 0.1], 1, [0, 1, 0]), C.leaf, bone, { gloss: 0.4 });
       return;
     }
     if (kind === 'tulip') {
@@ -562,39 +655,53 @@ export function flowerHead(rb: RB, c: V3, dir: V3, bone: number, R: number, n: n
 // ---------------------------------------------------------------- tails
 
 export type TailKind =
-  | 'nub' | 'fluff' | 'curl' | 'long' | 'leaf' | 'fin' | 'paddle' | 'bolt' | 'flame' | 'fan' | 'ribbon' | 'club' | 'bulb'
+  | 'nub' | 'fluff' | 'curl' | 'long' | 'leaf' | 'fin' | 'paddle' | 'poms' | 'flame' | 'fan' | 'ribbon' | 'club' | 'bulb'
   | 'stinger' | 'brush' | 'streamer';
 
-/** builds a tail at p pointing along dir (back and up); returns the tip */
-export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: number): V3 {
+/** how deep each tail sits: flat ones start as a point, so they go in further */
+const TAIL_SINK: Partial<Record<TailKind, number>> = { nub: 0.045, fluff: 0.05, brush: 0.055, poms: 0.05, leaf: 0.07, fin: 0.075, fan: 0.075, paddle: 0.06, streamer: 0.07, ribbon: 0.07 };
+
+/** builds a tail out of the rump at p's height pointing along dir (back and up); returns the tip */
+export function tail(rb: RB, p0: V3, dir: V3, kind: TailKind, S: number): V3 {
   const C = rb.C;
-  const b = rb.bone('tail', parent, p);
+  const j = rb.joint([p0[0], p0[1], p0[2] - 3], [0, 0, 1], TAIL_SINK[kind] ?? 0.055);
+  const p = j.p;
+  const b = rb.bone('tail', j.bone, p);
   rb.meta.tail = b;
   // a long tail would stand up like a pole on families that aim their tails high
-  const F = aim(p, kind === 'long' ? [dir[0], Math.min(dir[1], 0.3), dir[2]] : dir, 1, [0, 1, 0]);
+  const F = aim(p, kind === 'long' ? [dir[0], Math.min(dir[1], 0.2), dir[2]] : dir, 1, [0, 1, 0]);
   const at = (l: V3): V3 => {
     const v = new THREE.Vector3(...l).applyMatrix4(F);
     return [v.x, v.y, v.z];
   };
   const coat = coatLook(rb);
   let tip: V3 = at([0, 0, S * 0.3]);
+  // flat tails grow out of a little coat-coloured rump
+  if (kind === 'leaf' || kind === 'fin' || kind === 'fan' || kind === 'paddle' || kind === 'streamer' || kind === 'ribbon')
+    rb.put(ball(9, 7), F.clone().multiply(mat([0, 0, S * 0.06], [0, 0, 0], [S * 0.085, S * 0.075, S * 0.1])), C.main, b, { ...coat, skin: 0.5 });
   switch (kind) {
     case 'nub':
-      rb.put(ball(8, 6), F.clone().multiply(mat([0, 0, S * 0.05], [0, 0, 0], S * 0.09)), C.main, b, coat);
+      rb.put(ball(9, 7), F.clone().multiply(mat([0, S * 0.01, S * 0.06], [0, 0, 0], [S * 0.1, S * 0.1, S * 0.12])), C.main, b, { ...coat, skin: 0.5 });
+      break;
+    case 'poms':
+      // three puffs, big to small, bouncing off the rump
+      for (const [y, z, r, c] of [[0.02, 0.08, 0.13, C.main], [0.13, 0.22, 0.1, C.acc], [0.26, 0.29, 0.072, C.belly]] as const)
+        rb.put(lumpy(10, 7, 12, 0.08, 7), F.clone().multiply(mat([0, S * y, S * z], [0, 0, 0], S * r)), c, b, { gloss: 0.1, soft: 1 });
+      tip = at([0, S * 0.32, S * 0.3]);
       break;
     case 'fluff':
-      rb.put(lumpy(9, 6, 9, 0.22, 7), F.clone().multiply(mat([0, S * 0.02, S * 0.08], [0, 0, 0], S * 0.13)), C.belly, b, { gloss: 0.1, soft: 1 });
+      rb.put(lumpy(12, 9, 18, 0.06, 7), F.clone().multiply(mat([0, S * 0.03, S * 0.1], [0, 0, 0], S * 0.155)), C.belly.clone().lerp(C.main, 0.2), b, { gloss: 0.1, soft: 1 });
       tip = at([0, 0, S * 0.18]);
       break;
     case 'curl': {
-      const pts: V3[] = [];
-      for (let i = 0; i <= 10; i++) {
+      const pts: V3[] = [p];
+      for (let i = 1; i <= 10; i++) {
         const t = i / 10;
         const a = t * Math.PI * 1.7;
         const r = S * 0.17 * (1 - t * 0.55);
         pts.push(at([0, Math.sin(a) * r, S * 0.06 + (1 - Math.cos(a)) * r * 0.9]));
       }
-      rb.put(tube(pts, (t) => S * 0.055 * (1 - t * 0.55), 10, 5, true), new THREE.Matrix4(), C.main, b, coat);
+      rb.put(tube(pts, (t) => S * (0.085 - t * 0.045) * (t < 0.05 ? 0.45 : 1), 12, 7, true), new THREE.Matrix4(), C.main, b, coat);
       tip = pts[pts.length - 1];
       break;
     }
@@ -605,31 +712,32 @@ export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: 
       const pts: V3[] = kind === 'long'
         ? [at([0, 0, 0]), at([0, S * 0.02, S * 0.18]), at([0, S * 0.09, S * 0.31]), at([0, S * 0.19, S * 0.37]), at([0, S * 0.26, S * 0.33])]
         : [at([0, 0, 0]), at([0, S * 0.1, S * 0.2]), at([0, S * 0.26, S * 0.3]), at([0, S * 0.4, S * 0.27])];
-      const r0 = kind === 'club' ? 0.06 : 0.045;
-      rb.put(tube(pts, (t) => S * r0 * (1 - t * (kind === 'long' ? 0.5 : 0.35)), 8, 5, true), new THREE.Matrix4(), C.main, b, coat);
+      const r0 = 0.082;
+      rb.put(tube(pts, (t) => S * r0 * (1 - Math.sqrt(t) * 0.42) * (t < 0.05 ? 0.6 : 1), 8, 7, true), new THREE.Matrix4(), C.main, b, coat);
       tip = pts[pts.length - 1];
-      if (kind === 'long') rb.put(lumpy(8, 6, 7, 0.25, 3), mat(tip, [0, 0, 0], S * 0.055), C.acc, b, { gloss: 0.3, soft: 0.6 });
-      if (kind === 'stinger') rb.put(cone(S * 0.045, S * 0.14, 8), aim(tip, [0, 0.4, 1], 1, [0, 1, 0]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0])), C.acc, b, { gloss: 0.9 }, tipPaint(rb, C.acc, S * 0.14));
+      if (kind === 'long') rb.put(lumpy(9, 7, 10, 0.1, 3), mat(tip, [0, 0, 0], [S * 0.085, S * 0.095, S * 0.085]), C.acc, b, { gloss: 0.3, soft: 0.6 });
+      if (kind === 'stinger') rb.put(cone(S * 0.062, S * 0.14, 9), aim(add3(tip, [0, -S * 0.012, S * 0.005]), [0, 0.6, 1], 1, [0, 1, 0]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0])), C.acc, b, { gloss: 0.9 }, tipPaint(rb, C.acc, S * 0.14));
       if (kind === 'club') {
         rb.put(ball(10, 7), mat(tip, [0, 0, 0], S * 0.1), C.accDark, b, { gloss: 0.7 });
+        // rounded studs
         for (let i = 0; i < 5; i++) {
           const a = (i / 5) * Math.PI * 2;
-          const d: V3 = [Math.cos(a), Math.sin(a) * 0.8 + 0.3, Math.sin(a) * 0.5];
-          rb.put(cone(S * 0.035, S * 0.07, 6), aim(add3(tip, d, S * 0.08), d, 1, [0, 0, 1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0])), C.horn, b, { gloss: 0.8 });
+          const d: V3 = [Math.cos(a), Math.sin(a), -0.35];
+          rb.put(ball(5, 4), mat(add3(tip, d, S * 0.09), [0, 0, 0], S * 0.036), C.acc, b, { gloss: 0.8 });
         }
       }
       break;
     }
     case 'brush': {
-      const m = F.clone().multiply(mat([0, S * 0.12, S * 0.22], [-0.55, 0, 0]));
-      rb.put(deform(lumpy(10, 7, 10, 0.12, 5), (v) => v.set(v.x * (0.75 - v.z * 0.15), v.y * (0.75 - v.z * 0.15), v.z * 1.15)), m.clone().multiply(mat([0, 0, 0], [0, 0, 0], S * 0.19)), C.main, b, { ...coat, soft: 1 }, (l, out) => {
+      const m = F.clone().multiply(mat([0, S * 0.1, S * 0.2], [-0.4, 0, 0]));
+      rb.put(lumpy(10, 7, 10, 0.12, 5, (v) => v.set(v.x * (0.75 - v.z * 0.15), v.y * (0.75 - v.z * 0.15), v.z * 1.15)), m.clone().multiply(mat([0, 0, 0], [0, 0, 0], [S * 0.22, S * 0.22, S * 0.24])), C.main, b, { ...coat, skin: 0.5, soft: 1 }, (l, out) => {
         if (l.z > 0.55) out.c.lerp(C.belly, THREE.MathUtils.smoothstep(l.z, 0.55, 0.8));
       });
       tip = at([0, S * 0.3, S * 0.38]);
       break;
     }
     case 'leaf':
-      rb.put(leaf(S * 0.42, S * 0.17, S * 0.04, S * 0.1, 0.7, [8, 6]), F.clone().multiply(mat([0, 0, -S * 0.03], [-0.45, 0, 0])), C.leaf, b, { gloss: 0.4 }, (l, out) => out.c.lerp(C.leaf.clone().offsetHSL(0.04, 0, 0.12), Math.min(1, l.z / (S * 0.4))));
+      rb.put(leaf(S * 0.46, S * 0.19, S * 0.05, S * 0.1, 0.55, [8, 6]), F.clone().multiply(mat([0, 0, -S * 0.03], [-0.45, 0, 0])), C.leaf, b, { gloss: 0.4 }, (l, out) => out.c.lerp(C.leaf.clone().offsetHSL(0.04, 0, 0.12), Math.min(1, l.z / (S * 0.4))));
       tip = at([0, S * 0.18, S * 0.36]);
       break;
     case 'fin':
@@ -638,7 +746,7 @@ export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: 
     case 'streamer': {
       const look = kind === 'fin' ? finLook(rb) : { gloss: 0.6 };
       if (kind === 'paddle') {
-        rb.put(ball(10, 7), F.clone().multiply(mat([0, 0, S * 0.18], [0, 0, 0], [S * 0.14, S * 0.035, S * 0.2])), C.accDark, b, { gloss: 0.5 });
+        rb.put(ball(12, 8), F.clone().multiply(mat([0, S * 0.01, S * 0.23], [0.12, 0, 0], [S * 0.16, S * 0.05, S * 0.2])), C.accDark, b, { gloss: 0.5 });
         tip = at([0, 0, S * 0.36]);
         break;
       }
@@ -646,16 +754,17 @@ export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: 
       for (let i = 0; i < n; i++) {
         const a = n === 2 ? (i ? 0.55 : -0.55) : (i / (n - 1) - 0.5) * 1.4;
         const len = kind === 'streamer' ? S * 0.55 : kind === 'fan' ? S * (0.38 - Math.abs(a) * 0.05) : S * 0.3;
-        const w = kind === 'streamer' ? S * 0.035 : kind === 'fan' ? S * 0.08 : S * 0.12;
+        const w = kind === 'streamer' ? S * 0.06 : kind === 'fan' ? S * 0.095 : S * 0.14;
         const plane = kind === 'fan' ? [0, 1, 0] : [1, 0, 0];
         const m = F.clone().multiply(mat([0, 0, S * 0.03], kind === 'fan' ? [-0.5 - Math.cos(a) * 0.2, a, 0] : [a - 0.25, 0, 0]));
-        rb.put(leaf(len, w, S * 0.02, 0, 0.55, [6, 5]), m.multiply(aim([0, 0, 0], [0, 0, 1], 1, plane as V3)), i % 2 ? C.accDark : C.acc, b, look, kind === 'fin' ? finPaint(rb) : tipPaint(rb, C.acc, len));
+        rb.put(leaf(len, w, S * 0.035, 0, 0.45, [7, 5]), m.multiply(aim([0, 0, 0], [0, 0, 1], 1, plane as V3)), i % 2 ? C.accDark : C.acc, b, look, kind === 'fin' ? finPaint(rb) : tipPaint(rb, C.acc, len));
       }
       tip = at([0, S * 0.1, S * 0.3]);
       break;
     }
     case 'ribbon': {
-      const g = deform(leaf(S * 0.6, S * 0.06, S * 0.015, 0, 0.35, [6, 10]), (v) => v.set(v.x + Math.sin(v.z * 22) * S * 0.04, v.y + v.z * 0.4, v.z));
+      // one lazy S; tighter waves read as a zigzag
+      const g = leaf(S * 0.62, S * 0.09, S * 0.035, 0, 0.35, [7, 12], (v) => v.set(v.x + Math.sin((v.z / S) * 9.5) * S * 0.055, v.y + v.z * 0.35, v.z));
       rb.put(g, F.clone().multiply(mat([0, 0, 0], [-0.2, 0, 0])), C.acc, b, { gloss: 0.6 }, (l, out) => {
         out.c.lerp(C.elemLight, Math.min(1, l.z / (S * 0.6)) * 0.6);
         out.glow = rb.el === 'spark' || rb.el === 'ember' ? Math.min(1, l.z / (S * 0.6)) * 0.6 : 0;
@@ -663,28 +772,22 @@ export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: 
       tip = at([0, S * 0.24, S * 0.56]);
       break;
     }
-    case 'bolt': {
-      const s = new THREE.Shape();
-      const pts: [number, number][] = [[0, 0], [0.1, 0.12], [0.04, 0.14], [0.18, 0.32], [0.1, 0.33], [0.26, 0.55], [0.04, 0.3], [0.11, 0.29], [-0.02, 0.15], [0.03, 0.13], [-0.06, 0.02]];
-      pts.forEach(([x, y], i) => (i ? s.lineTo(x * S, y * S) : s.moveTo(x * S, y * S)));
-      const g = new THREE.ExtrudeGeometry(s, { depth: S * 0.04, bevelEnabled: true, bevelSize: S * 0.012, bevelThickness: S * 0.012, bevelSegments: 1 });
-      g.deleteAttribute('uv');
-      const c = rb.el === 'spark' ? C.elem : C.acc;
-      rb.put(g, F.clone().multiply(mat([0, -S * 0.02, 0], [0, -Math.PI / 2, 0])).multiply(mat([0, 0, -S * 0.02], [0, 0, -0.5])), c, b, { gloss: 0.7, glow: rb.el === 'spark' ? 0.5 : 0 });
-      tip = at([0, S * 0.45, S * 0.3]);
-      break;
-    }
     case 'flame':
     case 'bulb': {
       const stalk: V3[] = [at([0, 0, 0]), at([0, S * 0.08, S * 0.12]), at([0, S * 0.18, S * 0.18])];
-      rb.put(tube(stalk, (t) => S * 0.045 * (1 - t * 0.3), 6, 5), new THREE.Matrix4(), C.main, b, coat);
+      rb.put(tube(stalk, (t) => S * 0.08 * (1 - t * 0.35) * (t < 0.05 ? 0.6 : 1), 6, 7), new THREE.Matrix4(), C.main, b, coat);
       tip = stalk[2];
       const gc = rb.el === 'frost' || rb.el === 'tide' ? C.elemLight : rb.el === 'moss' ? css('hsl(60,95%,75%)') : C.glow;
       if (kind === 'bulb') {
         rb.put(ball(10, 7), mat(add3(tip, [0, S * 0.04, -S * 0.02]), [0, 0, 0], S * 0.11), gc, b, { glow: 0.85, gloss: 0.8 });
       } else {
-        const m = aim(add3(tip, [0, -S * 0.02, 0]), [0, 1, -0.2], 1, [0, 0, 1]);
-        rb.put(leaf(S * 0.26, S * 0.1, S * 0.1, -S * 0.04, 0.85, [8, 6]), m, gc, b, { glow: 0.85, gloss: 0.2 }, (l, out) => out.c.lerp(C.white, Math.max(0, 0.6 - l.z / (S * 0.26))));
+        // twin plumes in a V, coat at the root and glowing toward the ends
+        for (const side of [-1, 1])
+          rb.put(leaf(S * 0.4, S * 0.1, S * 0.09, -S * 0.05, 0.6, [9, 7]), aim(stalk[1], [side * 0.62, 0.8, -0.5], 1, [0, 0, 1]), gc, b, { gloss: 0.2 }, (l, out) => {
+            const t = THREE.MathUtils.smoothstep(l.z / (S * 0.4), 0.2, 0.75);
+            out.c.copy(C.main).lerp(gc, t);
+            out.glow = t * 0.8;
+          });
       }
       tip = add3(tip, [0, S * 0.12, 0]);
       break;
@@ -698,33 +801,48 @@ export function tail(rb: RB, p: V3, dir: V3, parent: number, kind: TailKind, S: 
 /** spots along the back where small decorations can grow: points + normals */
 export type BackSpots = { p: V3; n: V3 }[];
 
-export function elementDecor(rb: RB, spots: BackSpots, bone: number, H: Ellip, head: number, skipCheekFins: boolean): void {
+export function elementDecor(rb: RB, spots0: BackSpots, H: Ellip, head: number, skipCheekFins: boolean): void {
   const C = rb.C;
   const R = H.r[1];
+  // commons stay clean: one accent, more with rarity
+  const rarity = rarityOf(rb.g);
+  const count = rarity === 'common' ? 1 : rarity === 'uncommon' ? 2 : 3;
+  const spots = spots0.slice(0, count).map((s) => {
+    const j = rb.joint(add3(s.p, s.n, 1), [-s.n[0], -s.n[1], -s.n[2]], R * 0.05);
+    return { p: j.s, n: j.n, bone: j.bone };
+  });
   if (rb.el === 'frost') {
-    spots.slice(0, 3).forEach((s, i) => {
+    spots.forEach((s, i) => {
       const h = R * (0.5 - i * 0.1);
-      const m = aim(add3(s.p, s.n, -R * 0.05), add3(s.n, [0, 0.4, -0.3]), 1, [0, 0, 1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
-      rb.put(crystal(R * 0.14, h, 5), m, C.elemLight, bone, { glass: true, gloss: 1 });
+      const m = aim(add3(s.p, s.n, -R * 0.06), add3(s.n, [0, 0.4, -0.3]), 1, [0, 0, 1]).multiply(mat([0, 0, 0], [Math.PI / 2, 0, 0]));
+      rb.put(crystal(R * 0.17, h, 5), m, C.elemLight, s.bone, { glass: true, gloss: 1 });
     });
   } else if (rb.el === 'moss') {
-    spots.slice(0, 3).forEach((s, i) => {
-      if (i === 1) {
-        flowerHead(rb, add3(s.p, s.n, R * 0.02), add3(s.n, [0, 0.3, 0.2]), bone, R * 0.22, 5, css('hsl(330,80%,86%)'));
+    spots.forEach((s, i) => {
+      if (i === 0) {
+        flowerHead(rb, add3(s.p, s.n, R * 0.02), add3(s.n, [0, 0.3, 0.2]), s.bone, R * 0.24, 5, css('hsl(330,80%,86%)'));
         return;
       }
-      rb.put(leaf(R * 0.42, R * 0.17, R * 0.04, R * 0.08, 0.7, [6, 5]), aim(add3(s.p, s.n, -R * 0.02), add3(s.n, [i ? 0.5 : -0.5, 0.3, -0.3]), 1, [0, 1, 0]), C.leaf, bone, { gloss: 0.4 });
+      rb.put(leaf(R * 0.42, R * 0.17, R * 0.05, R * 0.08, 0.6, [6, 5]), aim(add3(s.p, s.n, -R * 0.05), add3(s.n, [i > 1 ? 0.5 : -0.5, 0.3, -0.3]), 1, [0, 1, 0]), C.leaf, s.bone, { gloss: 0.4 });
     });
+  } else if (rb.el === 'spark') {
+    // charge beads set into the back, and freckles of the same light on the brow
+    spots.forEach((s, i) => rb.put(ball(9, 7), aim(s.p, s.n, [R * (0.17 - i * 0.025), R * (0.17 - i * 0.025), R * 0.1]), C.glow2, s.bone, { glow: 0.75, gloss: 0.8 }, (l, out) => out.c.lerp(C.white, Math.max(0, l.z) * 0.45)));
+    for (const k of [-1, 0, 1]) {
+      const q = onSurface(H.c, H.r, dirOf(k * 0.17, 0.72 + (k ? 0 : 0.1)));
+      const r = R * (k ? 0.04 : 0.055);
+      rb.put(cap(7, 2), aim(add3(q.p, q.n, -R * 0.012), q.n, [r, r, R * 0.035]), C.glow2, head, { glow: 0.75 }, (_l, out) => out.c.lerp(C.white, 0.25));
+    }
   } else if (rb.el === 'tide' && !skipCheekFins) {
     for (const side of [-1, 1]) {
       const q = onSurface(H.c, H.r, dirOf(side * 1.45, 0.05));
-      const m = aim(add3(q.p, q.n, -R * 0.05), [side * 0.8, 0.25, -0.55], 1, [0, 1, 0]);
-      rb.put(leaf(R * 0.5, R * 0.2, R * 0.03, 0, 0.5, [6, 5]), m, C.acc, head, { glass: true, gloss: 1 }, finPaint(rb));
+      const m = aim(add3(q.p, q.n, -R * 0.08), [side * 0.8, 0.25, -0.55], 1, [side, 0, 0.3]);
+      rb.put(leaf(R * 0.52, R * 0.24, R * 0.05, 0, 0.45, [7, 5]), m, C.acc, head, { glass: true, gloss: 1 }, finPaint(rb));
     }
   } else if (rb.el === 'ember') {
     spots.slice(0, 2).forEach((s, i) => {
-      const m = aim(add3(s.p, s.n, -R * 0.02), add3(s.n, [0, 0.8, -0.2]), 1, [0, 0, 1]);
-      rb.put(leaf(R * (0.38 - i * 0.08), R * 0.13, R * 0.13, -R * 0.05, 0.85, [6, 5]), m, C.glow, bone, { glow: 0.85 }, (l, out) => out.c.lerp(css('#fff2b0'), Math.max(0, 0.7 - l.z / (R * 0.3))));
+      const m = aim(add3(s.p, s.n, -R * 0.06), add3(s.n, [0, 0.8, -0.2]), 1, [0, 0, 1]);
+      rb.put(leaf(R * (0.44 - i * 0.08), R * 0.15, R * 0.15, -R * 0.05, 0.6, [7, 6]), m, C.glow, s.bone, { glow: 0.85 }, (l, out) => out.c.lerp(css('#fff2b0'), Math.max(0, 0.7 - l.z / (R * 0.3))));
     });
   }
 }
