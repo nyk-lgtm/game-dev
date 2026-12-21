@@ -11,6 +11,7 @@ import { Game, store } from './game';
 installErrorOverlay();
 
 const game = new Game();
+game.sfx.attach();
 const q = new URLSearchParams(location.search);
 
 function fresh(seed = randomSeed()) {

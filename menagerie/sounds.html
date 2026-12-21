@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b1631" />
+    <title>Menagerie sounds</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; background: #241c40; color: #efe6ff; font: 15px/1.35 system-ui, sans-serif; }
+      body { padding: 0 12px 48px; max-width: 560px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 16px 0 4px; }
+      h2 { font-size: 16px; margin: 24px 0 8px; color: #ffd58a; }
+      p { margin: 0 0 8px; color: #b9a8e8; font-size: 14px; }
+      button { min-height: 52px; border: 0; border-radius: 14px; background: #3d3266; color: #fff; font: 600 15px system-ui; padding: 6px 10px; touch-action: manipulation; }
+      button:active, button.hit { background: #7a5cd6; }
+      button small { display: block; font: 400 12px/1.25 system-ui; color: #c9bcf0; margin-top: 2px; }
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .two button { text-align: left; }
+      .bar { position: sticky; top: 0; z-index: 2; background: #241c40; padding: 8px 0; display: grid; gap: 6px; }
+      .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
+      .row button { min-height: 44px; font-size: 12px; padding: 0 2px; background: #312855; }
+      .row button[aria-pressed='true'], .wide[aria-pressed='true'] { background: #ffd58a; color: #2b1c10; }
+      .fam { margin: 12px 0 0; }
+      .fam b { display: block; margin-bottom: 5px; }
+      .fam b span { font-weight: 400; color: #b9a8e8; font-size: 13px; }
+      .fam .row button { min-height: 56px; font-size: 14px; background: #3d3266; }
+      .wide { width: 100%; }
+      .wide[aria-pressed='true'] small { color: #6b5230; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="../src/menagerie/sounds.ts"></script>
+  </body>
+</html>

@@ -799,6 +799,11 @@ canvas.script { display: block; height: 34px; margin-top: 2px; }
 .stats > div .i { font-size: 26px; }
 .stats > div b { font: 600 20px/1 var(--display); color: var(--text); }
 .stats .names { grid-column: 1 / -1; color: var(--text); font: 600 14px/1.3 var(--display); }
+.switch { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; margin-top: 14px; padding: 0 14px 0 16px; border: 0; border-radius: 16px; background: rgba(0, 0, 0, 0.18); color: var(--text); font: 600 16px/1 var(--display); }
+.switch i { position: relative; width: 50px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); transition: background 0.18s; }
+.switch i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3); transition: transform 0.18s; }
+.switch[aria-checked='true'] i { background: #4fcf95; }
+.switch[aria-checked='true'] i::after { transform: translateX(22px); }
 .menu-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; color: var(--muted); font: 500 14px/44px var(--display); text-decoration: none; }
 
 @media (max-height: 700px) {

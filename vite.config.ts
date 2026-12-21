@@ -52,6 +52,7 @@ export default defineConfig({
         trestle: resolve(__dirname, 'trestle/index.html'),
         tidings: resolve(__dirname, 'tidings/index.html'),
         menagerie: resolve(__dirname, 'menagerie/index.html'),
+        menagerieSounds: resolve(__dirname, 'menagerie/sounds.html'),
       },
     },
   },

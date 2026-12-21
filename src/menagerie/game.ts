@@ -9,6 +9,8 @@ import { createShowcase, eggPortrait, portrait as portrait3d } from './three/cre
 import { createWorld } from './three/world';
 import { drawName, nameScriptWidth } from './render/script';
 import { reducedFx } from '../shared/settings';
+import { Sound } from './audio';
+import type { Mood } from './audio-voice';
 import { centerOf, confetti, floatText, flyTo, haptic, pulse, ring, shake } from './ui/fx';
 import { icon, starRow, TRAIT_COLOR, type IconName } from './ui/icons';
 import { Ticker } from './ui/ticker';
@@ -119,6 +121,8 @@ export class Game {
   clock = 0;
   pokes = new Map<number, number>();
   drag: Drag | null = null;
+  /** event time of the last tap on the island or the pen */
+  tappedAt = -1e9;
   selected: number | null = null;
   reveals: { id: number; genome: Genome; newSpecies: boolean; spliced: boolean }[] = [];
   spliced = new Set<number>();
@@ -145,6 +149,9 @@ export class Game {
   /** set by the 3d layer: runs a turntable of g on the canvas and returns a stop function */
   showcase: ((cv: HTMLCanvasElement, g: Genome, opts: { rarity: Rarity; hatch: boolean }) => () => void) | null = runShowcase;
   stopShowcase: (() => void) | null = null;
+  sfx = new Sound();
+  /** how far each incubating egg's cracking has been heard */
+  eggHeard = new Map<number, number>();
 
   constructor() {
     addEventListener('resize', () => this.resize());
@@ -154,8 +161,12 @@ export class Game {
     addEventListener('pointermove', (e) => this.move(e));
     addEventListener('pointerup', (e) => this.up(e));
     addEventListener('pointercancel', () => (this.drag = null));
-    $('scrim').onclick = () => this.closeSheet();
-    $('sheetX').onclick = () => this.closeSheet();
+    // a touch's click comes after its pointerup, so it would land on the sheet the tap just opened and close it;
+    // event times, because opening the sheet can outlast any delay measured here
+    addEventListener('pointerdown', () => (this.tappedAt = -1e9), true);
+    addEventListener('click', (e) => e.timeStamp - this.tappedAt < 400 && e.target !== this.canvas && e.stopPropagation(), true);
+    $('scrim').onclick = () => this.dismiss();
+    $('sheetX').onclick = () => this.dismiss();
     $('eggsBtn').onclick = () => this.openEggs();
     $('spliceBtn').onclick = () => this.openSplicer();
     $('bookBtn').onclick = () => this.openBook();
@@ -224,6 +235,7 @@ export class Game {
     this.sync(Math.min(dt, 0.1));
     if (now - this.hudAt > 200) {
       this.hud();
+      this.murmur();
       this.hudAt = now;
     }
     if (now - this.saveAt > 5000) {
@@ -245,7 +257,12 @@ export class Game {
         const spliced = this.spliced.delete(c.id);
         if (!quiet) this.world.burst(spliced ? 'splice' : 'hatch', { id: c.id }, c.genome.element);
         if (!quiet && (e.newSpecies || spliced)) this.reveals.push({ id: c.id, genome: c.genome, newSpecies: e.newSpecies, spliced });
-        else if (!quiet) this.float(c, 'hatched!', '#ffe9c9');
+        else if (!quiet) {
+          this.float(c, 'hatched!', '#ffe9c9');
+          this.sfx.call(c.genome, 'hatch', { delay: 0.18, pan: this.panOf(c.id) });
+        }
+        // the first splice hatches on the spot, inside the burst
+        if (!quiet && !(spliced && this.s.splices === 1)) this.sfx.cue('hatch');
         this.pokes.set(c.id, this.clock);
       } else if (e.k === 'star' && !quiet) {
         const entry = this.s.bestiary[e.key];
@@ -253,15 +270,18 @@ export class Game {
           for (const c of this.s.creatures) if (c.tile !== null && C.speciesKey(c.genome) === e.key) this.world.burst('star', { id: c.id });
           toast(`${speciesName(this.s.seed, entry.genome).word} earns a ${'★'.repeat(e.stars)} star: +${e.stars * 10}% Bloom`, { icon: 'star', tone: 'gold', ms: 3200 });
           pulse($('bookBtn'), 1.15);
+          this.sfx.cue('star', { n: e.stars });
           haptic([15, 40, 15]);
         }
       } else if (e.k === 'milestone' && !quiet) {
         toast(`${e.count} ${cap(e.family)}s on the island: their Bloom ×2!`, { icon: 'sparkle', tone: 'violet', ms: 3400 });
         const p = centerOf($('bloomPill'));
         confetti(p.x, p.y + 20, PAL_SPLICE, 18);
+        this.sfx.cue('milestone');
         haptic([20, 50, 20]);
       } else if (e.k === 'nest') {
         $('eggsBtn').querySelector('.dot')!.classList.remove('hidden');
+        if (!quiet) this.sfx.cue('layNest');
         if (!quiet && !$('nestPill').classList.contains('hidden')) pulse($('nestPill'), 1.15);
       }
     }
@@ -277,12 +297,42 @@ export class Game {
       this.bank(a.loot);
       toast(`The team is back from ${regionName(this.s.seed, a.region)}: +${a.loot.essence + this.geneEssence(a.loot)} Essence${a.loot.eggs.length ? ', an egg' : ''}`, { icon: 'map', tone: 'mint', ms: 3400 });
       flyTo(innerWidth / 2, innerHeight * 0.45, $('essencePill'), icon('essence'), 8);
+      this.sfx.cue('home');
+      this.landing('essenceLand', 8);
     }
   }
 
   float(c: Creature, text: string, color: string) {
     const p = this.screen({ id: c.id });
     if (p) floatText(p.x, p.y, text, color);
+  }
+
+  /** where a creature stands from left to right, for the stereo field */
+  panOf(id: number): number {
+    const p = this.screen({ id });
+    return p ? (p.x / innerWidth - 0.5) * 1.1 : 0;
+  }
+
+  /** ticks as icons sent by flyTo reach the hud */
+  landing(name: 'bloomLand' | 'essenceLand', n: number) {
+    this.sfx.cue(name, { n, delay: reducedFx() ? 0 : 0.68 });
+  }
+
+  /** eggs knock and crack as they near hatching, and creatures chirp now and then */
+  murmur() {
+    if (this.sheetKind || this.drag || !$('reveal').classList.contains('hidden')) return;
+    const live = new Set<number>();
+    for (const e of this.s.eggs) {
+      if (C.inNest(e)) continue;
+      live.add(e.id);
+      const total = e.from === 'splice' ? C.TUNE.spliceHatch : C.TUNE.eggHatch;
+      const crack = 1 - (e.hatchAt - this.s.t) / total;
+      const step = [0.4, 0.6, 0.78, 0.92].filter((x) => crack >= x).length;
+      if (step > (this.eggHeard.get(e.id) ?? 0)) this.sfx.cue(step > 2 ? 'crack' : 'wobble');
+      this.eggHeard.set(e.id, step);
+    }
+    for (const id of this.eggHeard.keys()) if (!live.has(id)) this.eggHeard.delete(id);
+    this.sfx.idle(this.s.creatures.filter((c) => c.tile !== null).map((c) => ({ id: c.id, genome: c.genome, pan: this.panOf(c.id) })));
   }
 
   /** viewport point over a creature or tile, null when it isn't in the scene */
@@ -388,6 +438,8 @@ export class Game {
     if (!d.moved && Math.hypot(d.x - d.sx, d.y - d.sy) > 9 && d.id >= 0) {
       d.moved = true;
       if (d.from === 'pen') this.liftGhost(d.id);
+      this.voice(d.id, 'lift');
+      this.sfx.cue('lift');
     }
     if (!d.moved) return;
     if (d.from === 'island') this.world.hold(d.id, d.x, d.y);
@@ -421,21 +473,25 @@ export class Game {
       const tile = this.world.pickTile(p.x, p.y);
       const penTop = $('pen').getBoundingClientRect().top - 10;
       if (tile !== null && this.s.tiles[tile].owned) this.placeOn(d.id, tile);
-      else if (e.clientY > penTop && d.from === 'island') this.act(C.place(this.s, d.id, null));
+      else if (e.clientY > penTop && d.from === 'island') this.act(C.place(this.s, d.id, null), () => this.penned(d.id));
+      else this.voice(d.id, 'put');
       if (d.from === 'island') this.world.hold(null, 0, 0);
       this.renderPen();
       if (this.reveals.length) this.showReveal();
       return;
     }
+    this.tappedAt = e.timeStamp;
     if (d.from === 'pen') {
       if (this.selected === d.id) this.openDetail(d.id);
       else this.selected = d.id;
+      this.voice(d.id, 'tap');
       this.renderPen();
       return;
     }
     if (d.id >= 0) {
       this.pokes.set(d.id, this.clock);
       this.world.poke(d.id);
+      this.voice(d.id, 'tap');
       haptic(8);
       this.openDetail(d.id);
       return;
@@ -464,13 +520,28 @@ export class Game {
     this.act(C.place(this.s, id, tile), () => {
       this.pokes.set(id, this.clock);
       this.world.burst('place', { tile }, c?.genome.element);
+      const f = c ? C.biomeFactor(c.genome.element, this.s.tiles[tile].biome) : 1;
+      this.sfx.cue(f > 1 ? 'placeGood' : f < 1 ? 'placeBad' : 'placePlain');
+      this.voice(id, 'put', 0.12);
       haptic(12);
     });
+  }
+
+  /** a creature speaks from where it stands */
+  voice(id: number, mood: Mood, delay = 0) {
+    const c = C.creatureById(this.s, id);
+    if (c) this.sfx.call(c.genome, mood, { delay, pan: this.panOf(id) });
+  }
+
+  penned(id: number) {
+    this.sfx.cue('toPen');
+    this.voice(id, 'put', 0.1);
   }
 
   act(r: C.ActionResult, ok?: () => void): boolean {
     if (!r.ok) {
       toast(r.error, { tone: 'rose' });
+      this.sfx.cue('error');
       haptic(30);
       return false;
     }
@@ -533,6 +604,8 @@ export class Game {
     const body = $('sheetBody');
     const open = !sheet.classList.contains('hidden') && !sheet.classList.contains('out');
     const same = open && kind === this.sheetKind;
+    // a creature's page opens with its voice, the away card with its own chime
+    if (!open && kind !== 'detail' && kind !== 'away') this.sfx.cue('sheetOpen');
     const top = same ? body.scrollTop : 0;
     clearTimeout(this.sheetTimer);
     this.unmountShowcase();
@@ -546,6 +619,12 @@ export class Game {
     document.querySelectorAll('.dock-btn').forEach((b) => b.classList.remove('on'));
     mount?.();
     $('hint').classList.add('hidden');
+  }
+
+  /** the player puts a sheet away */
+  dismiss() {
+    if (this.sheetKind !== 'away') this.sfx.cue('sheetClose');
+    this.closeSheet();
   }
 
   closeSheet() {
@@ -606,7 +685,8 @@ export class Game {
     const n = C.nestEggs(this.s).length;
     const p = centerOf(from);
     if (!this.act(C.collectNest(this.s))) return;
-    flyTo(p.x, p.y, this.eggSpot(), icon('egg'), n);
+    this.sfx.cue('collectNest', { n });
+    flyTo(p.x, p.y, this.eggSpot(), icon('egg'), n, () => this.sfx.cue('eggLand'));
     toast(`${plural(n, 'nest egg')} warming on the shore`, { icon: 'nest', tone: 'gold' });
     haptic(15);
   }
@@ -630,6 +710,7 @@ export class Game {
         const t = new Ticker($('awayBloom'), fmt);
         t.set(0, true);
         setTimeout(() => t.set(gained), 350);
+        this.sfx.cue('welcome');
         $('awayOk').onclick = () => this.closeSheet();
       },
     );
@@ -640,6 +721,7 @@ export class Game {
     const ico = document.querySelector('#sheetBody .away-hero .big-ico');
     const p = ico ? centerOf(ico) : { x: innerWidth / 2, y: innerHeight * 0.6 };
     flyTo(p.x, p.y, $('bloomPill'), icon('bloom'), 12, () => (this.bloomHold = null));
+    this.landing('bloomLand', 12);
     haptic(20);
   }
 
@@ -669,11 +751,13 @@ export class Game {
             const r = C.buyEgg(this.s, el.dataset.f as Family);
             if (!this.act(r)) return shake(el);
             haptic(15);
+            this.sfx.cue('buyEgg');
             this.closeSheet();
             const to = this.eggSpot();
             flyTo(from.x, from.y, to, icon('egg'), 1, () => {
               confetti(to.x, to.y, PAL_GOLD, 14);
               ring(to.x, to.y, '#ffe9c9', 120);
+              this.sfx.cue('eggLand');
             });
             toast('An egg is warming on the shore', { icon: 'egg', tone: 'gold' });
           };
@@ -684,6 +768,7 @@ export class Game {
         };
         $('nestUp').onclick = () =>
           this.act(C.buyNest(this.s), () => {
+            this.sfx.cue('nestUp');
             this.openEggs();
             const slots = document.querySelector('#sheetBody .nest-slots');
             if (slots) pulse(slots, 1.15);
@@ -735,10 +820,12 @@ export class Game {
           this.act(C.buyTile(this.s, tile), () => {
             this.closeSheet();
             this.world.burst('buy', { tile });
+            this.sfx.cue('buyLand');
             const p = centerOf($('bloomPill'));
             flyTo(p.x, p.y + 12, at, icon('bloom'), 8, () => {
               confetti(at.x, at.y, PAL_MINT, 22);
               ring(at.x, at.y, '#d6ffb0', 170);
+              this.sfx.cue('landGrown');
               haptic([10, 30, 25]);
             });
             toast('New land! The island grows', { icon: ico, tone: 'mint' });
@@ -795,12 +882,18 @@ export class Game {
         $('dMove').onclick = () => {
           if (c.tile === null) {
             const free = C.freeTiles(this.s);
-            if (!free.length) return toast('No free tile: grow the island or move someone to the pen', { tone: 'rose' });
+            if (!free.length) {
+              this.sfx.cue('error');
+              return toast('No free tile: grow the island or move someone to the pen', { tone: 'rose' });
+            }
             this.selected = id;
             this.closeSheet();
             toast('Tap a tile, or drag it from the pen', { icon: 'paw' });
           } else {
-            this.act(C.place(this.s, id, null), () => this.closeSheet());
+            this.act(C.place(this.s, id, null), () => {
+              this.penned(id);
+              this.closeSheet();
+            });
           }
         };
         $('dRelease').onclick = () => {
@@ -808,6 +901,8 @@ export class Game {
           if (b.dataset.sure) {
             const p = centerOf(b);
             this.act(C.release(this.s, id), () => {
+              this.sfx.cue('release');
+              this.landing('bloomLand', 5);
               this.closeSheet();
               flyTo(p.x, p.y, $('bloomPill'), icon('bloom'), 5);
             });
@@ -815,6 +910,7 @@ export class Game {
             b.dataset.sure = '1';
             b.classList.add('sure');
             b.textContent = 'Sure? Tap again';
+            this.sfx.cue('sure');
             haptic(20);
           }
         };
@@ -837,7 +933,10 @@ export class Game {
   // splicer
   openSplicer() {
     const s = this.s;
-    if (s.creatures.length < 2) return toast('You need two creatures to splice', { icon: 'splice' });
+    if (s.creatures.length < 2) {
+      this.sfx.cue('error');
+      return toast('You need two creatures to splice', { icon: 'splice' });
+    }
     for (const k of ['splA', 'splB'] as const) if (this[k] !== null && !C.creatureById(s, this[k]!)) this[k] = null;
     const a = this.splA !== null ? C.creatureById(s, this.splA) : undefined;
     const b = this.splB !== null ? C.creatureById(s, this.splB) : undefined;
@@ -896,6 +995,7 @@ export class Game {
             else if (id === this.splB) this.splB = null;
             else if (this.splA === null) this.splA = id;
             else this.splB = id;
+            this.sfx.cue(id === this.splA || id === this.splB ? 'select' : 'deselect');
             haptic(8);
             this.openSplicer();
           };
@@ -904,6 +1004,7 @@ export class Game {
           el.onclick = () => {
             if (el.dataset.slot === 'a') this.splA = null;
             else this.splB = null;
+            this.sfx.cue('deselect');
             this.openSplicer();
           };
         });
@@ -915,6 +1016,7 @@ export class Game {
           this.openSplicer();
           const cells = document.querySelector('#sheetBody .charge .cells');
           if (cells) flyTo(p.x, p.y, cells, icon('essence'), 4);
+          this.sfx.cue('infuse');
           haptic(12);
         };
         const btn = $('doSplice');
@@ -925,6 +1027,7 @@ export class Game {
           btn.classList.add('charging');
           document.querySelector('#sheetBody .machine')?.classList.add('fuse');
           haptic([8, 80, 8, 80, 8, 80, 30]);
+          if (!reducedFx()) this.sfx.cue('charge');
           const core = document.querySelector('#sheetBody .core');
           const at = core ? centerOf(core) : { x: innerWidth / 2, y: innerHeight / 2 };
           setTimeout(
@@ -936,11 +1039,12 @@ export class Game {
               if (r.ok) {
                 ring(at.x, at.y, '#f1dcff', 240);
                 confetti(at.x, at.y, PAL_SPLICE, 32);
+                this.sfx.cue('burst');
                 haptic(45);
                 this.closeSheet();
                 if (r.id !== undefined && this.s.eggs.some((e) => e.id === r.id)) {
                   toast('The hybrid egg is warming on the shore', { icon: 'egg', tone: 'violet' });
-                  flyTo(at.x, at.y, this.eggSpot(), icon('egg'), 1);
+                  flyTo(at.x, at.y, this.eggSpot(), icon('egg'), 1, () => this.sfx.cue('eggLand'));
                 }
               }
               this.act(r);
@@ -1015,6 +1119,7 @@ export class Game {
       () => {
         this.paintScript($<HTMLCanvasElement>('nameScript'), g, 28);
         this.mountShowcase($('sheetBody'), g, e.best, false);
+        this.sfx.call(g, 'tap', { delay: 0.05 });
         $('back').onclick = () => this.openBook();
       },
     );
@@ -1022,7 +1127,10 @@ export class Game {
 
   // expeditions
   openExpedition() {
-    if (this.s.creatures.length < 3 && !this.run) return toast('You need three creatures for a team', { icon: 'map' });
+    if (this.s.creatures.length < 3 && !this.run) {
+      this.sfx.cue('error');
+      return toast('You need three creatures for a team', { icon: 'map' });
+    }
     if (this.run) return this.renderRun();
     const s = this.s;
     this.team = this.team.filter((id) => C.creatureById(s, id));
@@ -1065,6 +1173,7 @@ export class Game {
         document.querySelectorAll<HTMLElement>('#sheetBody [data-region]').forEach((el) => {
           el.onclick = () => {
             this.region = el.dataset.region as Element;
+            this.sfx.cue('select');
             haptic(8);
             this.openExpedition();
           };
@@ -1074,7 +1183,11 @@ export class Game {
             const id = Number(el.dataset.id);
             if (this.team.includes(id)) this.team = this.team.filter((x) => x !== id);
             else if (this.team.length < 3) this.team.push(id);
-            else return shake(document.querySelector('#sheetBody .team') ?? el);
+            else {
+              this.sfx.cue('error');
+              return shake(document.querySelector('#sheetBody .team') ?? el);
+            }
+            this.sfx.cue(this.team.includes(id) ? 'select' : 'deselect');
             haptic(8);
             this.openExpedition();
           };
@@ -1085,6 +1198,7 @@ export class Game {
           this.lastOutcome = null;
           this.heartsBefore = -1;
           haptic([10, 40, 10]);
+          this.sfx.cue('setOff');
           this.renderRun();
         };
         $('auto').onclick = () => {
@@ -1093,6 +1207,7 @@ export class Game {
           this.x.auto.push({ at: s.t + AUTO_SECS, region: this.region, loot: r.loot });
           this.save();
           this.closeSheet();
+          this.sfx.cue('setOff');
           toast(`The team set off for ${regionName(s.seed, this.region)}; back in 30 minutes`, { icon: 'clock', tone: 'mint' });
         };
       },
@@ -1184,6 +1299,7 @@ export class Game {
             const i = Number(el.dataset.i);
             const at = centerOf(el);
             this.heartsBefore = r.stamina;
+            this.sfx.cue('pick');
             const phase = r.phase;
             if (phase === 'cards') this.lastOutcome = X.pick(r, i);
             else {
@@ -1192,6 +1308,8 @@ export class Game {
             }
             this.renderRun(true);
             const lo2 = this.lastOutcome as X.StopLog | null;
+            this.sfx.cue(!lo2 ? 'boon' : lo2.ok ? 'success' : 'setback', { delay: 0.1 });
+            if (r.phase === 'done') this.sfx.cue(r.stamina > 0 ? 'finish' : 'limp', { delay: 0.8 });
             const o = document.querySelector('#sheetBody .outcome .stamp');
             if (lo2 && o) {
               const p = centerOf(o);
@@ -1211,6 +1329,7 @@ export class Game {
         document.getElementById('retreat')?.addEventListener('click', () => {
           X.retreat(r);
           this.lastOutcome = null;
+          this.sfx.cue('finish');
           this.renderRun();
         });
         document.getElementById('home')?.addEventListener('click', () => {
@@ -1223,8 +1342,10 @@ export class Game {
           this.save();
           this.closeSheet();
           const total = rw.loot.essence + this.geneEssence(rw.loot);
+          this.sfx.cue('home');
+          if (total) this.landing('essenceLand', 3 + Math.round(total / 8));
           if (total) flyTo(from.x, from.y, $('essencePill'), icon('essence'), Math.min(12, 3 + Math.round(total / 8)));
-          if (rw.loot.eggs.length) flyTo(from.x, from.y, this.eggSpot(), icon('egg'), rw.loot.eggs.length);
+          if (rw.loot.eggs.length) flyTo(from.x, from.y, this.eggSpot(), icon('egg'), rw.loot.eggs.length, () => this.sfx.cue('eggLand'));
           toast(`+${total} Essence banked`, { icon: 'essence', tone: 'mint' });
           haptic([15, 40, 25]);
         });
@@ -1244,6 +1365,7 @@ export class Game {
       s.eggs.push({ id: s.nextId++, genome: g, hatchAt: s.t + C.TUNE.eggHatch, from: 'visitor' });
       if (!s.known.includes(g.family)) {
         s.known.push(g.family);
+        this.sfx.cue('newFamily', { delay: 0.6 });
         toast(`New family: ${cap(g.family)}s! Their eggs are in the shop now`, { icon: 'sparkle', tone: 'gold', ms: 3600 });
       }
     }
@@ -1265,7 +1387,7 @@ export class Game {
     const entry = s.bestiary[C.speciesKey(g)];
     const tile = c?.tile !== null && c?.tile !== undefined ? s.tiles[c.tile] : null;
     const where = tile
-      ? `${icon(tile.biome === 'plain' ? 'meadow' : (tile.biome as Element))}Settled on a ${tile.biome === 'plain' ? 'meadow' : tile.biome} tile`
+      ? `${icon(tile.biome === 'plain' ? 'meadow' : (tile.biome as Element))}Settled on ${tile.biome === 'ember' ? 'an' : 'a'} ${tile.biome === 'plain' ? 'meadow' : tile.biome} tile`
       : `${icon('paw')}Resting in the pen: drag it onto a tile`;
     const kicker = next.newSpecies ? `${icon('sparkle')}New species` : `${icon('star')}Another of its kind`;
     el.innerHTML = `<div class="rv rv-${r}">
@@ -1316,7 +1438,10 @@ export class Game {
     const ox = er.left + cx;
     const oy = er.top + cy;
     const color = RARITY_STYLE[r]?.color ?? '#fff';
+    let heard = false;
+    this.sfx.cue('inhale');
     const fx = setTimeout(() => {
+      heard = this.sfx.reveal(g, r);
       ring(ox, oy, color, big ? 320 : 220);
       confetti(ox, oy, big ? [color, '#fff', '#ff8db2', '#7fd0ff', '#ffd257'] : [color, '#fff', '#ffe9c9'], big ? 36 : 14);
       haptic(big ? [30, 60, 30, 60, 90] : 25);
@@ -1330,6 +1455,8 @@ export class Game {
     const ok = $('revealOk');
     ok.onclick = () => {
       ok.removeAttribute('id');
+      // the first egg hatches before any tap may start audio, so it says hello now
+      if (!heard) this.sfx.call(g, 'hatch');
       clearTimeout(fx);
       clearTimeout(fx2);
       this.unmountShowcase();
@@ -1354,10 +1481,16 @@ export class Game {
       'menu',
       `${head('meadow', 'green', islandName(s.seed), `Seed ${s.seed} · offline time counts in full, so close it and come back later.`)}
       <div class="stats">${stat('paw', s.creatures.length, `creatures, ${placed} placed`, 0)}${stat('book', Object.keys(s.bestiary).length, 'species', 1)}${stat('splice', s.splices, s.splices === 1 ? 'splice' : 'splices', 2)}</div>
+      <button id="soundBtn" class="switch" role="switch" aria-checked="${this.sfx.on}"><span>Sound</span><i></i></button>
       <div class="btn-row"><button id="newIsland" class="ghost danger">New island</button><button id="closeMenu" class="big">Back</button></div>
       <a class="menu-link" href="../">${icon('house')}All games</a>`,
       () => {
-        $('closeMenu').onclick = () => this.closeSheet();
+        $('closeMenu').onclick = () => this.dismiss();
+        $('soundBtn').onclick = () => {
+          this.sfx.setOn(!this.sfx.on);
+          $('soundBtn').setAttribute('aria-checked', String(this.sfx.on));
+          this.sfx.cue('toggle');
+        };
         $('newIsland').onclick = () => {
           const b = $('newIsland');
           if (b.dataset.sure) {
@@ -1367,6 +1500,7 @@ export class Game {
             b.dataset.sure = '1';
             b.classList.add('sure');
             b.textContent = 'Sure? Tap again';
+            this.sfx.cue('sure');
             haptic(20);
           }
         };
