@@ -1714,7 +1714,8 @@ export class Game {
       <div class="stats">${stat('paw', s.creatures.length, `creatures, ${placed} placed`, 0)}${stat('book', Object.keys(s.bestiary).length, 'species', 1)}${stat('splice', s.splices, s.splices === 1 ? 'splice' : 'splices', 2)}</div>
       <button id="soundBtn" class="switch" role="switch" aria-checked="${this.sfx.on}"><span>Sound</span><i></i></button>
       <div class="btn-row"><button id="newIsland" class="ghost danger">New island</button><button id="closeMenu" class="big">Back</button></div>
-      <a class="menu-link" href="../">${icon('house')}All games</a>`,
+      <a class="menu-link" href="../">${icon('house')}All games</a>
+      <p class="credit">Sounds made from the Versilian Community Sample Library and VSCO 2 Community Edition by Versilian Studios (CC0).</p>`,
       () => {
         $('closeMenu').onclick = () => this.dismiss();
         $('soundBtn').onclick = () => {
