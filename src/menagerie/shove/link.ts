@@ -1,6 +1,6 @@
 // how the island and a round hand over: the island writes a ticket and opens the round page,
 // the round writes its result and goes back, and only the island ever changes the island's save
-import type { Family, Genome } from '../core/types';
+import type { Family, Genome, Trait } from '../core/types';
 
 export const TEAM = 3;
 /** score for one, two and three stars; the bots score about novice 2-3k, human 2.5-5k, good 3-5.6k */
@@ -34,6 +34,17 @@ export interface Result {
 }
 
 /** keys in the shared 'menagerie.' store */
+/** what a gene does in a round; gatherer and nester only work on the island */
+export const GENE_INFO: Partial<Record<Trait, string>> = {
+  swift: 'launches farther',
+  strong: 'shoves harder',
+  hardy: 'climbs back after one fall',
+  tender: 'longer combo window',
+  keen: 'fuses sooner',
+};
+/** epic and mythic creatures can use each move twice a launch */
+export const EPIC_INFO = 'each move twice';
+
 export const TICKET_KEY = 'shoveTicket';
 export const RESULT_KEY = 'shoveResult';
 

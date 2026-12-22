@@ -61,7 +61,8 @@ let freeze = 0;
 let debt = 0;
 let last = 0;
 let shownLives = -1;
-let taught = store.load('shoveTaught', 0);
+/** moves tapped at least once, so each new one gets its own line until it has been tried */
+const tried = new Set<Mover>(store.load<Mover[]>('shoveTried', []));
 
 function begin(seed = randomSeed()) {
   if (mode.k === 'ticket') s = newRound(mode.t.seed, mode.t.genomes);
@@ -100,7 +101,15 @@ function drawHearts() {
 /** the ghost thumb, then one line about the tap, each only until it has been done */
 function coach() {
   const el = $('coach');
-  const say = !s.started ? 'Pull back and let go' : taught < 1 ? `Tap while moving: ${MOVES[movesOf(s.you.genome)[0]].does.toLowerCase()}` : '';
+  const ms = movesOf(s.you.genome);
+  const k = ms.findIndex((m) => !tried.has(m));
+  const say = !s.started
+    ? 'Pull back and let go'
+    : k < 0 || s.you.mode !== 'walk'
+      ? ''
+      : k === 0
+        ? `Tap while moving: ${MOVES[ms[0]].does.toLowerCase()}`
+        : `Tap twice: ${MOVES[ms[k]].name.toLowerCase()} comes after ${MOVES[ms[0]].name.toLowerCase()}`;
   el.textContent = say;
   el.classList.toggle('hidden', !say);
   $('thumb').classList.toggle('hidden', s.started || !!grab);
@@ -165,7 +174,10 @@ function onEvent(e: Ev) {
     view.shake(0.06);
   } else if (e.k === 'move') {
     sfx.cue(e.m === 'drifter' ? 'inhale' : e.m === 'crawler' ? 'charge' : 'pick');
-    if (taught < 1) store.save('shoveTaught', ++taught);
+    if (!tried.has(e.m)) {
+      tried.add(e.m);
+      store.save('shoveTried', [...tried]);
+    }
   } else if (e.k === 'warn') sfx.cue('wobble');
   else if (e.k === 'crumble') {
     sfx.cue('crack');
@@ -180,7 +192,7 @@ function onEvent(e: Ev) {
     if (e.saved) flash('Hardy! It climbs back');
   } else if (e.k === 'back' && e.next) {
     sfx.cue('welcome');
-    flash(`${speciesName(nameSeed, s.you.genome).word} drops in`);
+    flash(`${speciesName(nameSeed, s.you.genome).word} drops in: ${movesOf(s.you.genome).map((m) => MOVES[m].name).join(' + ')}`);
     drawMoves();
     drawHearts();
   } else if (e.k === 'over') setTimeout(finish, e.won ? 500 : 900, e.won);

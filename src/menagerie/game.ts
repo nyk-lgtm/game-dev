@@ -15,7 +15,8 @@ import { centerOf, confetti, floatText, flyTo, haptic, pulse, ring, shake } from
 import { icon, starRow, TRAIT_COLOR, type IconName } from './ui/icons';
 import { Ticker } from './ui/ticker';
 import { toast } from './ui/toast';
-import { MOVE_INFO, RESULT_KEY, STARS, TEAM, TICKET_KEY, type Result } from './shove/link';
+import { EPIC_INFO, GENE_INFO, MOVE_INFO, RESULT_KEY, STARS, TEAM, TICKET_KEY, type Result } from './shove/link';
+import { loadDaily } from '../shared/daily';
 
 export const store = makeStore('menagerie.');
 
@@ -1443,8 +1444,12 @@ export class Game {
       const c = team[i] !== undefined ? C.creatureById(s, team[i]) : undefined;
       if (!c) return `<div class="slot empty"><span class="no">${i + 1}</span><span class="ph">${icon('plus')}</span><span class="mv"><small>Tap a creature below</small></span></div>`;
       const moves = movesOf(c.genome);
+      const perks = [
+        ...(C.rarityRank(C.rarityOf(c.genome)) >= C.rarityRank('epic') ? [`${cap(C.rarityOf(c.genome))}: ${EPIC_INFO}`] : []),
+        ...c.genome.genes.flatMap((x) => (GENE_INFO[x.trait] ? [`${cap(x.trait)}: ${GENE_INFO[x.trait]}`] : [])),
+      ];
       return `<button class="slot rf-${C.rarityOf(c.genome)}" data-id="${c.id}"><span class="no">${i + 1}</span><img src="${portrait(c.genome, 52)}" alt="">
-        <span class="mv"><b>${moves.map((m) => m.name).join(' + ')}</b><small>${moves.map((m) => m.does).join('. ')}</small></span><span class="x">${icon('close')}</span></button>`;
+        <span class="mv"><b>${moves.map((m) => m.name).join(' + ')}</b><small>${moves.map((m) => m.does).join('. ')}</small>${perks.length ? `<em>${perks.join(' · ')}</em>` : ''}</span><span class="x">${icon('close')}</span></button>`;
     }).join('');
     const cards = this.byRarity()
       .map((c) => {
@@ -1458,11 +1463,13 @@ export class Game {
       .join('');
     const ready = team.length === need;
     const best = store.load<number>('shoveBest', 0);
+    const daily = loadDaily(makeStore('menagerie.shove.'));
     this.openSheet(
       'play',
       `${head('play', 'gold', 'Pick your team', 'Fling them in to shove the wild ones off the island.')}
       <div class="lineup">${slots}</div>
       <div class="tip">${icon('star')}<span>Stars at ${STARS.map((p) => p.toLocaleString('en-US')).join(', ')} points. Each star brings an egg home, and so does the creature you fuse.${best ? ` Best: <b>${best.toLocaleString('en-US')}</b>` : ''}</span></div>
+      <a class="daily-row" href="./shove.html?daily">${icon('star')}<span><b>Today's round</b><small>One team for everyone, all day${daily ? ` · your best ${daily.score.toLocaleString('en-US')}` : ''}</small></span></a>
       <div class="sec">Your creatures <span class="n">${s.creatures.length}</span></div>
       <div class="grid">${cards}</div>
       <div class="foot"><button id="goRound" class="big gold" ${ready ? '' : 'disabled'}>${ready ? `${icon('play')}Go` : `Pick ${plural(need - team.length, 'more creature')}`}</button></div>`,
