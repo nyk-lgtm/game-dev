@@ -1,4 +1,4 @@
-import { bearRarity, rngFor, wildGenome, type Genome } from '../core';
+import { FAMILIES, bearRarity, rarityOf, rarityRank, rngFor, tierOf, wildGenome, type Family, type Genome, type Rarity, type Trait } from '../core';
 import type { Rng } from '../../shared/rng';
 
 /** sim steps a second */
@@ -6,8 +6,9 @@ export const HZ = 120;
 const DT = 1 / HZ;
 export const ROUND = 75;
 export const LIVES = 3;
-export const MOVERS = ['hopper', 'glider', 'burrower', 'stalker'] as const;
-export type Mover = (typeof MOVERS)[number];
+/** the order the cast is built in; the first four came first, so their cast genomes stay as they were */
+export const MOVERS: readonly Family[] = ['hopper', 'glider', 'burrower', 'stalker', 'crawler', 'swimmer', 'bloomer', 'drifter'];
+export type Mover = Family;
 
 export const TUNE = {
   /** launch speed at full pull */
@@ -36,6 +37,20 @@ export const TUNE = {
   crumbleWarn: 2,
   /** tiles that never fall */
   keep: 13,
+  curl: 1.1,
+  curlMass: 2.8,
+  skid: 1.4,
+  skidDrag: 3,
+  bloom: 4,
+  bloomR: 0.42,
+  bloomKick: 4.5,
+  float: 1,
+  pull: 13,
+  /** per tier of each gene */
+  swift: 0.06,
+  strong: 0.12,
+  heavy: 0.08,
+  tender: 0.3,
 };
 
 export type Mode = 'drop' | 'walk' | 'wind' | 'lunge' | 'dazed' | 'fall';
@@ -65,6 +80,13 @@ export interface You extends Body {
   air: number;
   under: number;
   hover: number;
+  curl: number;
+  skid: number;
+  float: number;
+  /** rim bounces left in this skid */
+  bounces: number;
+  /** a hardy one has already been caught once */
+  caught: boolean;
   safe: number;
   /** tricks used since the last launch */
   used: number;
@@ -88,8 +110,11 @@ export type Ev =
   | { k: 'hurt'; x: number; z: number; f: number }
   | { k: 'wind'; id: number }
   | { k: 'out'; id: number; x: number; z: number; combo: number; pts: number; brute: boolean }
-  | { k: 'fell' }
-  | { k: 'back' }
+  | { k: 'fell'; saved: boolean }
+  | { k: 'back'; next: boolean }
+  | { k: 'bloom'; x: number; z: number }
+  | { k: 'boing'; x: number; z: number; mine: boolean }
+  | { k: 'bounce'; x: number; z: number }
   | { k: 'spawn'; id: number; brute: boolean }
   | { k: 'move'; m: Mover; x: number; z: number }
   | { k: 'slam'; m: Mover; x: number; z: number }
@@ -99,8 +124,25 @@ export type Ev =
   | { k: 'crumble'; tile: number }
   | { k: 'over'; won: boolean };
 
+export interface Bloom {
+  x: number;
+  z: number;
+  /** seconds left */
+  t: number;
+  /** you are still standing in it, so it lets you go */
+  under: boolean;
+}
+
 export interface Round {
   seed: number;
+  /** in drop-in order; you play team[member] */
+  team: Genome[];
+  member: number;
+  blooms: Bloom[];
+  /** the last creature you fused into, which goes home even if it fell */
+  fused: Genome | null;
+  /** families shoved off */
+  met: Family[];
   tick: number;
   /** round clock; runs from the first launch */
   t: number;
@@ -157,14 +199,39 @@ export function starter(f: Mover): Genome {
   return wildGenome(rngFor(77, 0x737472, MOVERS.indexOf(f)), f);
 }
 
+/** a practice team: the picked starter, then the next two */
+export function starterTeam(f: Mover): Genome[] {
+  const i = MOVERS.indexOf(f);
+  return [0, 1, 2].map((k) => starter(MOVERS[(i + k) % MOVERS.length]));
+}
+
+/** the day's fixed team: three families, one common, one uncommon, one rare */
+export function dailyTeam(seed: number): Genome[] {
+  const rng = rngFor(seed, 0x647479);
+  const fams = rng.shuffle([...FAMILIES]).slice(0, 3);
+  const rs: Rarity[] = ['rare', 'uncommon', 'common'];
+  return fams.map((f, i) => bearRarity(wildGenome(rng, f), rs[i], rng));
+}
+
 const body = (id: number, genome: Genome, x: number, z: number): Body => ({
   id, genome, brute: false, x, z, y: 0, vx: 0, vz: 0, r: 0.44, m: 1, mode: 'walk', t: 0, off: 0, face: 0,
 });
 
-export function newRound(seed: number, me: Genome): Round {
+const geneOf = (s: Round, t: Trait) => tierOf(s.you.genome, t);
+const massOf = (g: Genome) => 1 + TUNE.heavy * tierOf(g, 'strong');
+export const launchSpeed = (s: Round): number => TUNE.launch * (1 + TUNE.swift * geneOf(s, 'swift'));
+export const comboWindow = (s: Round): number => TUNE.combo + TUNE.tender * geneOf(s, 'tender');
+/** epic and mythic creatures can use each move twice a launch */
+export const usesOf = (g: Genome): number => (rarityRank(rarityOf(g)) >= rarityRank('epic') ? 2 : 1);
+
+export function newRound(seed: number, team: Genome[]): Round {
+  const me = team[0];
   const s: Round = {
-    seed, tick: 0, t: 0, started: false, over: false,
-    you: { ...body(0, me, 0, 1.2), lives: LIVES, air: 0, under: 0, hover: 0, safe: 0, used: 0, spent: false, face: Math.PI },
+    seed, team, member: 0, blooms: [], fused: null, met: [], tick: 0, t: 0, started: false, over: false,
+    you: {
+      ...body(0, me, 0, 1.2), m: massOf(me), lives: team.length, air: 0, under: 0, hover: 0, curl: 0, skid: 0, float: 0, bounces: 0,
+      caught: false, safe: 0, used: 0, spent: false, face: Math.PI,
+    },
     foes: [], tiles: makeTiles(), score: 0, outs: 0, combo: 0, bestCombo: 0, comboT: 0, meter: 0, fusions: 0,
     nextId: 1, spawnT: 0.2, crumbleT: TUNE.crumbleFrom, brutes: 0, rng: rngFor(seed, 0x736876), ev: [],
   };
@@ -191,22 +258,30 @@ export const onGround = (s: Round, x: number, z: number): boolean => tileAt(s, x
 
 /** the moves you have, in the order taps use them */
 export function movesOf(g: Genome): Mover[] {
-  return [g.family, g.chimera].filter((f): f is Mover => MOVERS.includes(f as Mover));
+  return g.chimera ? [g.family, g.chimera] : [g.family];
 }
 
-export const fuseNeed = (s: Round): number => TUNE.fuse[Math.min(s.fusions, TUNE.fuse.length - 1)];
+/** every tap of one launch, in order: an epic fused one goes a, b, a, b */
+export const tapsOf = (g: Genome): Mover[] => Array.from({ length: usesOf(g) }, () => movesOf(g)).flat();
+
+/** a keen one needs one fewer ring-out, two fewer from tier 4 */
+export const fuseNeed = (s: Round): number => {
+  const k = geneOf(s, 'keen');
+  return Math.max(2, TUNE.fuse[Math.min(s.fusions, TUNE.fuse.length - 1)] - (k >= 1 ? 1 : 0) - (k >= 4 ? 1 : 0));
+};
 export const fuseReady = (s: Round): boolean => s.meter >= fuseNeed(s);
 /** a dash into this one fuses instead of shoving */
 export const canFuse = (s: Round, b: Body): boolean =>
-  fuseReady(s) && !b.brute && b.mode !== 'drop' && b.mode !== 'fall' && !movesOf(s.you.genome).includes(b.genome.family as Mover);
+  fuseReady(s) && !b.brute && b.mode !== 'drop' && b.mode !== 'fall' && !movesOf(s.you.genome).includes(b.genome.family);
 
 export const speedOf = (b: Body): number => Math.hypot(b.vx, b.vz);
-export const canLaunch = (s: Round): boolean => !s.over && s.you.mode !== 'fall' && s.you.mode !== 'drop' && s.you.air <= 0 && s.you.under <= 0;
-export const canMove = (s: Round): boolean => canLaunch(s) && s.started && s.you.used < movesOf(s.you.genome).length;
+export const canLaunch = (s: Round): boolean =>
+  !s.over && s.you.mode !== 'fall' && s.you.mode !== 'drop' && s.you.air <= 0 && s.you.under <= 0 && s.you.float <= 0;
+export const canMove = (s: Round): boolean => canLaunch(s) && s.started && s.you.used < tapsOf(s.you.genome).length;
 
 /** where a launch would carry you if nothing is in the way, and whether you'd stay on */
 export function reach(s: Round, angle: number, power: number): { x: number; z: number; safe: boolean } {
-  const d = (TUNE.launch * power) ** 2 / (2 * TUNE.drag);
+  const d = (launchSpeed(s) * power) ** 2 / (2 * TUNE.drag);
   const at = (k: number): [number, number] => [s.you.x + Math.sin(angle) * k, s.you.z + Math.cos(angle) * k];
   let safe = onGround(s, ...at(d));
   // a crumbled tile on the way is as deadly as the rim
@@ -221,10 +296,12 @@ export function reach(s: Round, angle: number, power: number): { x: number; z: n
 export function launch(s: Round, angle: number, power: number): boolean {
   if (!canLaunch(s)) return false;
   const u = s.you;
-  const v = TUNE.launch * Math.min(1, Math.max(0.15, power));
+  const v = launchSpeed(s) * Math.min(1, Math.max(0.15, power));
   u.vx = Math.sin(angle) * v;
   u.vz = Math.cos(angle) * v;
   u.face = angle;
+  uncurl(u);
+  u.skid = 0;
   u.used = 0;
   u.spent = false;
   u.mode = 'walk';
@@ -234,6 +311,17 @@ export function launch(s: Round, angle: number, power: number): boolean {
 }
 
 const live = (b: Body) => b.mode !== 'fall' && b.mode !== 'drop';
+
+function uncurl(u: You) {
+  u.curl = 0;
+  u.m = massOf(u.genome);
+}
+
+/** slows you until where you'd stop is on the island, or you are slow enough to grip the rim */
+function keepOn(s: Round) {
+  const u = s.you;
+  while (speedOf(u) > TUNE.grip && !reach(s, u.face, speedOf(u) / launchSpeed(s)).safe) [u.vx, u.vz] = [u.vx * 0.9, u.vz * 0.9];
+}
 
 function nearest(s: Round, far: number): Body | null {
   let best: Body | null = null;
@@ -250,7 +338,7 @@ function nearest(s: Round, far: number): Body | null {
 export function move(s: Round): Mover | null {
   if (!canMove(s)) return null;
   const u = s.you;
-  const m = movesOf(u.genome)[u.used++];
+  const m = tapsOf(u.genome)[u.used++];
   u.spent = false;
   const toward = (v: number, b: Body | null) => {
     if (b) u.face = Math.atan2(b.x - u.x, b.z - u.z);
@@ -269,12 +357,34 @@ export function move(s: Round): Mover | null {
   } else if (m === 'burrower') {
     toward(6, nearest(s, 5));
     u.under = 0.6;
-  } else {
+  } else if (m === 'stalker') {
     const b = nearest(s, 6);
     const d = b ? Math.hypot(b.x - u.x, b.z - u.z) : 1.5;
     // enough way to hit hard, not to follow them over
     toward(Math.min(11, Math.sqrt(2 * TUNE.drag * d + 36)), b);
-    while (speedOf(u) > TUNE.grip && !reach(s, u.face, speedOf(u) / TUNE.launch).safe) [u.vx, u.vz] = [u.vx * 0.9, u.vz * 0.9];
+    keepOn(s);
+  } else if (m === 'crawler') {
+    // a heavy ball that keeps its way through a crowd and stops dead at any edge
+    toward(8.5, nearest(s, 6));
+    u.curl = TUNE.curl;
+    u.m = massOf(u.genome) * TUNE.curlMass;
+  } else if (m === 'swimmer') {
+    toward(10.5, speedOf(u) > 0.5 ? null : nearest(s, 6));
+    u.skid = TUNE.skid;
+    u.bounces = 1;
+  } else if (m === 'bloomer') {
+    if (onGround(s, u.x, u.z)) {
+      s.blooms.push({ x: u.x, z: u.z, t: TUNE.bloom, under: true });
+      if (s.blooms.length > 3) s.blooms.shift();
+      s.ev.push({ k: 'bloom', x: u.x, z: u.z });
+    }
+    slam(s, m, 1.3, 6);
+    toward(6, speedOf(u) > 0.5 ? null : nearest(s, 5));
+    keepOn(s);
+  } else {
+    u.float = TUNE.float;
+    u.vx *= 0.3;
+    u.vz *= 0.3;
   }
   s.ev.push({ k: 'move', m, x: u.x, z: u.z });
   return m;
@@ -313,6 +423,8 @@ function fuse(s: Round, b: Body) {
   g.marking = Math.min(3, g.marking + 1);
   g.element = b.genome.element;
   u.genome = g;
+  u.m = u.curl > 0 ? massOf(g) * TUNE.curlMass : massOf(g);
+  s.fused = g;
   u.used = 0;
   s.score += 25;
   s.ev.push({ k: 'fuse', id: b.id, x: b.x, z: b.z });
@@ -326,7 +438,7 @@ function spawn(s: Round, brute: boolean) {
   const t = s.rng.pick(spots);
   // once the meter is full there is always someone new to fuse with
   const mine = movesOf(s.you.genome);
-  const pool = cast(s.seed).filter((g) => !fuseReady(s) || !mine.includes(g.family as Mover));
+  const pool = cast(s.seed).filter((g) => !fuseReady(s) || !mine.includes(g.family));
   const b = body(s.nextId++, brute ? bruteGenome(s.seed) : s.rng.pick(pool), t.x, t.z);
   Object.assign(b, { mode: 'drop', t: brute ? 1.1 : 0.7, brute, r: brute ? 0.8 : 0.44, m: brute ? 4.5 : 1, face: s.rng.next() * 6.28 });
   s.foes.push(b);
@@ -447,12 +559,13 @@ function collide(s: Round, a: Body, b: Body) {
   b.vz += (nz * j) / b.m;
   const f = j / b.m;
   if (dashing) {
-    b.vx += (nx * TUNE.shove) / Math.sqrt(b.m);
-    b.vz += (nz * TUNE.shove) / Math.sqrt(b.m);
+    const k = (1 + TUNE.strong * tierOf(u.genome, 'strong')) * (u.curl > 0 ? 1.5 : 1);
+    b.vx += (nx * TUNE.shove * k) / Math.sqrt(b.m);
+    b.vz += (nz * TUNE.shove * k) / Math.sqrt(b.m);
     // you keep some way on, so one dash can plough through several
     a.vx += ovx * 0.22;
     a.vz += ovz * 0.22;
-    if (mine) u.spent = true;
+    if (u.curl <= 0) u.spent = true;
   }
   if (f > 2.2) {
     daze(b, 1.2);
@@ -490,8 +603,16 @@ export function step(s: Round): void {
     if (u.t > 0.9) {
       const spots = s.tiles.filter((t) => t.s === 'ok');
       const at = spots.reduce((a, b) => (Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z) ? a : b));
-      Object.assign(u, { x: at.x, z: at.z, vx: 0, vz: 0, mode: 'drop', t: 0.5, off: 0, used: 0, air: 0, under: 0, hover: 0 });
-      s.ev.push({ k: 'back' });
+      // a hardy one climbs back; anyone else is out and the next of the team drops in
+      const next = s.member < s.team.length - u.lives;
+      if (next) {
+        s.member = s.team.length - u.lives;
+        u.genome = s.team[s.member];
+        u.caught = false;
+      }
+      Object.assign(u, { x: at.x, z: at.z, vx: 0, vz: 0, mode: 'drop', t: 0.5, off: 0, used: 0, air: 0, under: 0, hover: 0, skid: 0, float: 0 });
+      uncurl(u);
+      s.ev.push({ k: 'back', next });
     }
   } else if (u.mode === 'drop') {
     u.t -= DT;
@@ -513,8 +634,27 @@ export function step(s: Round): void {
       const below = s.foes.some((b) => live(b) && Math.hypot(b.x - u.x, b.z - u.z) < 0.5);
       if (u.under <= 0 || (below && u.under < 0.5)) {
         u.under = 0;
-        slam(s, 'burrower', 1.5, 11.5);
+        slam(s, 'burrower', 1.4, 10);
         u.vx = u.vz = 0;
+      }
+    } else if (u.float > 0) {
+      u.float -= DT;
+      for (const b of s.foes) {
+        if (!live(b)) continue;
+        const dx = u.x - b.x, dz = u.z - b.z, d = Math.hypot(dx, dz);
+        if (d > 3.2 || d < 0.3) continue;
+        const k = (TUNE.pull * DT) / (b.brute ? 2 : 1);
+        b.vx += (dx / d) * k;
+        b.vz += (dz / d) * k;
+        if (b.mode !== 'dazed') daze(b, 0.3);
+      }
+      homeward(s);
+      slow(u, 6, DT);
+      if (u.float <= 0) {
+        if (onGround(s, u.x, u.z)) {
+          slam(s, 'drifter', 2.2, 10.5);
+          u.vx = u.vz = 0;
+        } else u.float = 0.05;
       }
     } else {
       if (u.hover > 0) {
@@ -530,30 +670,50 @@ export function step(s: Round): void {
           u.vz = Math.cos(a) * v;
         }
         // out over the drop it banks home, and flies on until it is there
-        if (!onGround(s, u.x, u.z)) {
-          const d = Math.hypot(u.x, u.z + 0.87) || 1;
-          u.vx -= (u.x / d) * 24 * DT;
-          u.vz -= ((u.z + 0.87) / d) * 24 * DT;
-          u.hover = Math.max(u.hover, 0.15);
-        }
+        if (homeward(s)) u.hover = Math.max(u.hover, 0.15);
         slow(u, 5, DT);
+      } else if (u.curl > 0) {
+        u.curl -= DT;
+        slow(u, 3.5, DT);
+        if (u.curl <= 0 || speedOf(u) < 1) uncurl(u);
+      } else if (u.skid > 0) {
+        u.skid -= DT;
+        slow(u, TUNE.skidDrag, DT);
+        if (speedOf(u) < 1.5) u.skid = 0;
       } else slow(u, u.spent ? TUNE.hitDrag : TUNE.drag, DT);
     }
-    const nx = u.x + u.vx * DT, nz = u.z + u.vz * DT;
-    const gripping = u.under > 0 || (u.air <= 0 && u.hover <= 0 && speedOf(u) < TUNE.grip && onGround(s, u.x, u.z));
+    let nx = u.x + u.vx * DT, nz = u.z + u.vz * DT;
+    if (u.skid > 0 && !onGround(s, nx, nz)) {
+      // off the rim's edge: bounce back once, then just stop
+      const t = tileAt(s, u.x, u.z);
+      if (t && u.bounces > 0) {
+        u.bounces--;
+        const a = Math.PI / 6 + (Math.PI / 3) * Math.round((Math.atan2(nz - t.z, nx - t.x) - Math.PI / 6) / (Math.PI / 3));
+        const ex = Math.cos(a), ez = Math.sin(a);
+        const vn = u.vx * ex + u.vz * ez;
+        if (vn > 0) [u.vx, u.vz] = [(u.vx - 2 * vn * ex) * 0.85, (u.vz - 2 * vn * ez) * 0.85];
+        s.ev.push({ k: 'bounce', x: u.x, z: u.z });
+      } else u.vx = u.vz = u.skid = 0;
+      [nx, nz] = [u.x + u.vx * DT, u.z + u.vz * DT];
+    }
+    const gripping = u.under > 0 || u.curl > 0 || u.skid > 0 || (u.air <= 0 && u.hover <= 0 && u.float <= 0 && speedOf(u) < TUNE.grip && onGround(s, u.x, u.z));
     if (gripping && !onGround(s, nx, nz)) u.vx = u.vz = 0;
     else [u.x, u.z] = [nx, nz];
     if (speedOf(u) > 0.5) u.face = Math.atan2(u.vx, u.vz);
-    u.off = u.air > 0 || u.under > 0 || u.hover > 0 || onGround(s, u.x, u.z) ? 0 : u.off + DT;
+    u.off = u.air > 0 || u.under > 0 || u.hover > 0 || u.float > 0 || onGround(s, u.x, u.z) ? 0 : u.off + DT;
     if (u.off > 0.13) {
       u.mode = 'fall';
       u.t = 0;
-      u.lives--;
       s.combo = 0;
-      s.ev.push({ k: 'fell' });
+      const saved = !u.caught && tierOf(u.genome, 'hardy') > 0;
+      if (saved) u.caught = true;
+      else u.lives--;
+      s.ev.push({ k: 'fell', saved });
       if (u.lives <= 0) return end(s, false);
     }
   }
+
+  blooms(s);
 
   for (const b of s.foes) {
     if (b.mode === 'drop') {
@@ -576,7 +736,8 @@ export function step(s: Round): void {
       b.mode = 'fall';
       b.t = 0;
       s.combo++;
-      s.comboT = TUNE.combo;
+      s.comboT = comboWindow(s);
+      if (!s.met.includes(b.genome.family)) s.met.push(b.genome.family);
       s.bestCombo = Math.max(s.bestCombo, s.combo);
       s.outs++;
       const pts = (b.brute ? 100 : 10) * Math.min(9, s.combo);
@@ -589,7 +750,7 @@ export function step(s: Round): void {
   }
   s.foes = s.foes.filter((b) => b.mode !== 'fall' || b.t < 1);
 
-  const touchable = u.mode === 'walk' && u.air <= 0 && u.under <= 0;
+  const touchable = u.mode === 'walk' && u.air <= 0 && u.under <= 0 && u.float <= 0;
   if (touchable) for (const b of [...s.foes]) if (live(b) && s.foes.includes(b)) collide(s, u, b);
   for (let i = 0; i < s.foes.length; i++)
     for (let k = i + 1; k < s.foes.length; k++) {
@@ -601,6 +762,52 @@ export function step(s: Round): void {
     }
 
   if (s.t >= ROUND) end(s, true);
+}
+
+/** pulls you back toward the middle while you are over the drop; says whether you were */
+function homeward(s: Round): boolean {
+  const u = s.you;
+  if (onGround(s, u.x, u.z)) return false;
+  const d = Math.hypot(u.x, u.z + 0.87) || 1;
+  u.vx -= (u.x / d) * 24 * DT;
+  u.vz -= ((u.z + 0.87) / d) * 24 * DT;
+  return true;
+}
+
+/** flowers kick whoever runs into them back the way they came */
+function blooms(s: Round) {
+  const u = s.you;
+  for (const f of s.blooms) f.t -= DT;
+  s.blooms = s.blooms.filter((f) => f.t > 0 && onGround(s, f.x, f.z));
+  const touchable = u.mode === 'walk' && u.air <= 0 && u.under <= 0 && u.float <= 0;
+  for (const f of s.blooms)
+    for (const b of touchable ? [u, ...s.foes] : s.foes) {
+      if (!live(b)) continue;
+      const dx = b.x - f.x, dz = b.z - f.z, d = Math.hypot(dx, dz) || 1e-6;
+      if (b === u && f.under) f.under = d <= b.r + TUNE.bloomR;
+      if (d > b.r + TUNE.bloomR || (b === u && f.under)) continue;
+      const nx = dx / d, nz = dz / d;
+      const px = f.x + nx * (b.r + TUNE.bloomR), pz = f.z + nz * (b.r + TUNE.bloomR);
+      // pushing you out must never put you past the rim
+      if (b === u && !onGround(s, px, pz)) continue;
+      [b.x, b.z] = [px, pz];
+      const vn = b.vx * nx + b.vz * nz;
+      // only on the way in, or it would kick every step it touches
+      if (vn > (b === u ? -0.5 : 1.5)) continue;
+      if (b === u) {
+        // you only bounce, and never over the rim
+        b.vx -= 1.8 * vn * nx;
+        b.vz -= 1.8 * vn * nz;
+        u.face = Math.atan2(u.vx, u.vz);
+        keepOn(s);
+      } else {
+        const kick = TUNE.bloomKick / Math.sqrt(b.m);
+        b.vx += nx * (kick - 1.8 * Math.min(0, vn));
+        b.vz += nz * (kick - 1.8 * Math.min(0, vn));
+        daze(b, 1);
+      }
+      s.ev.push({ k: 'boing', x: f.x + nx * TUNE.bloomR, z: f.z + nz * TUNE.bloomR, mine: b === u });
+    }
 }
 
 function end(s: Round, won: boolean) {

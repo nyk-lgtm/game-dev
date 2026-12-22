@@ -1,6 +1,7 @@
 import type { Rng } from '../../shared/rng';
 import {
   ELEMENTS,
+  FAMILIES,
   PART_SLOTS,
   PART_VARIANTS,
   RARITIES,
@@ -206,3 +207,28 @@ export const cloneGenome = (g: Genome): Genome => ({
   parts: { ...g.parts },
   genes: g.genes.map((x) => ({ ...x })),
 });
+
+const isInt = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+
+/** a fresh copy of a genome read from outside (storage, another page), or null if it isn't a well-formed one */
+export function cleanGenome(x: unknown): Genome | null {
+  if (!x || typeof x !== 'object') return null;
+  const g = x as Record<string, unknown>;
+  const p = g.parts as Record<string, unknown> | null;
+  if (!FAMILIES.includes(g.family as Family) || !ELEMENTS.includes(g.element as Element)) return null;
+  if (g.chimera !== undefined && (!FAMILIES.includes(g.chimera as Family) || g.chimera === g.family)) return null;
+  if (!p || typeof p !== 'object' || !PART_SLOTS.every((k) => isInt(p[k], 0, PART_VARIANTS - 1))) return null;
+  if (!isInt(p.hue, 0, 359) || !isInt(p.hue2, 0, 359)) return null;
+  if (!Array.isArray(g.genes) || g.genes.length > MAX_GENES) return null;
+  const genes: Gene[] = [];
+  for (const raw of g.genes as unknown[]) {
+    const x = raw as Partial<Gene> | null;
+    if (!x || !TRAITS.includes(x.trait as Trait) || !isInt(x.tier, 1, MAX_TIER) || genes.some((y) => y.trait === x.trait)) return null;
+    genes.push({ trait: x.trait as Trait, tier: x.tier });
+  }
+  if (!isInt(g.mutations, 0, 255) || !isInt(g.marking, 0, 3)) return null;
+  const parts = Object.fromEntries([...PART_SLOTS, 'hue', 'hue2'].map((k) => [k, p[k]])) as unknown as Parts;
+  const out: Genome = { family: g.family as Family, element: g.element as Element, parts, genes: sortGenes(genes), mutations: g.mutations, marking: g.marking };
+  if (g.chimera !== undefined) out.chimera = g.chimera as Family;
+  return out;
+}

@@ -1,6 +1,7 @@
 // a bot that aims at whoever is nearest a drop: npx vite-node scripts/menagerie/shove.ts [rounds]
-import { HZ, MOVERS, canLaunch, launch, move, movesOf, newRound, onGround, reach, speedOf, starter, step, type Mover, type Round } from '../../src/menagerie/shove/core';
-import { rngFor } from '../../src/menagerie/core';
+import { HZ, MOVERS, canLaunch, launch, move, newRound, onGround, reach, speedOf, starter, step, tapsOf, type Mover, type Round } from '../../src/menagerie/shove/core';
+import { rngFor, type Genome } from '../../src/menagerie/core';
+import { starsFor } from '../../src/menagerie/shove/link';
 
 export interface Skill {
   /** seconds between launches */
@@ -12,8 +13,9 @@ export interface Skill {
 }
 export const SKILLS: Record<string, Skill> = { novice: { react: 1.3, aim: 0.3, care: 0.5 }, human: { react: 0.8, aim: 0.14, care: 0.85 }, good: { react: 0.45, aim: 0.05, care: 1 } };
 
-export function playBot(seed: number, f: Mover, k: Skill): { s: Round; firstOut: number; firstFuse: number; fell: number; why: Record<string, number> } {
-  const s = newRound(seed, starter(f));
+/** plays three of one starter unless given a team, so each move is measured on its own */
+export function playBot(seed: number, f: Mover, k: Skill, team?: Genome[]): { s: Round; firstOut: number; firstFuse: number; fell: number; why: Record<string, number> } {
+  const s = newRound(seed, team ?? [starter(f), starter(f), starter(f)]);
   const rng = rngFor(seed, 9);
   let next = 0.8, tap = Infinity, clock = 0, firstOut = -1, firstFuse = -1, fell = 0, last = '';
   const why: Record<string, number> = {};
@@ -21,7 +23,7 @@ export function playBot(seed: number, f: Mover, k: Skill): { s: Round; firstOut:
     clock += 1 / HZ;
     if (clock >= tap) {
       move(s);
-      tap = movesOf(s.you.genome).length > 1 && s.you.used === 1 ? clock + 0.35 : Infinity;
+      tap = s.you.used < tapsOf(s.you.genome).length ? clock + 0.35 : Infinity;
     }
     if (clock >= next && canLaunch(s) && speedOf(s.you) < 1.5) {
       let best: [number, number, number] | null = null;
@@ -64,11 +66,13 @@ export function playBot(seed: number, f: Mover, k: Skill): { s: Round; firstOut:
 if (!process.env.VITEST) {
   const n = Number(process.argv[2] ?? 60);
   const med = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)];
-  for (const [name, k] of Object.entries(SKILLS))
-    for (const f of MOVERS) {
+  const only = process.env.MOVER?.split(',') ?? MOVERS;
+  const skills = process.env.SKILL?.split(',') ?? Object.keys(SKILLS);
+  for (const [name, k] of Object.entries(SKILLS).filter(([n]) => skills.includes(n)))
+    for (const f of MOVERS.filter((m) => only.includes(m))) {
       const r = Array.from({ length: n }, (_, i) => playBot(i + 1, f, k));
       console.log(
-        `${name.padEnd(7)} ${f.padEnd(9)} score ${String(med(r.map((x) => x.s.score))).padStart(5)}  outs ${med(r.map((x) => x.s.outs))}  combo ${med(r.map((x) => x.s.bestCombo))}  falls ${(r.reduce((a, x) => a + x.fell, 0) / n).toFixed(1)}  lasted ${med(r.map((x) => Math.round(x.s.t)))} s, full ${Math.round((100 * r.filter((x) => x.s.t >= 75).length) / n)}%  first out ${med(r.map((x) => x.firstOut)).toFixed(1)} s  first fuse ${med(r.map((x) => x.firstFuse)).toFixed(0)} s  fusions ${med(r.map((x) => x.s.fusions))}  falls by ${JSON.stringify(r.reduce((a, x) => (Object.entries(x.why).forEach(([k, v]) => (a[k] = (a[k] ?? 0) + v)), a), {} as Record<string, number>))}`,
+        `${name.padEnd(7)} ${f.padEnd(9)} score ${String(med(r.map((x) => x.s.score))).padStart(5)} p75 ${String(r.map((x) => x.s.score).sort((a, b) => a - b)[Math.floor(n * 0.75)]).padStart(5)}  stars ${[0, 1, 2, 3].map((k) => r.filter((x) => starsFor(x.s.score) === k).length).join('/')}  outs ${med(r.map((x) => x.s.outs))}  combo ${med(r.map((x) => x.s.bestCombo))}  falls ${(r.reduce((a, x) => a + x.fell, 0) / n).toFixed(1)}  lasted ${med(r.map((x) => Math.round(x.s.t)))} s, full ${Math.round((100 * r.filter((x) => x.s.t >= 75).length) / n)}%  first out ${med(r.map((x) => x.firstOut)).toFixed(1)} s  first fuse ${med(r.map((x) => x.firstFuse)).toFixed(0)} s  fusions ${med(r.map((x) => x.s.fusions))}  falls by ${JSON.stringify(r.reduce((a, x) => (Object.entries(x.why).forEach(([k, v]) => (a[k] = (a[k] ?? 0) + v)), a), {} as Record<string, number>))}`,
       );
     }
 }

@@ -68,7 +68,7 @@ export const OPPOSED: Record<Element, Element> = {
 /** egg price growth on islands saved before eggs had odds */
 export const OLD_EGG_R = 1.12;
 
-export const T_NEW = 0x6e6577, T_TILES = 0x74696c, T_EGG = 0x656767, T_NEST = 0x6e7374, T_SPLICE = 0x73706c;
+export const T_NEW = 0x6e6577, T_TILES = 0x74696c, T_EGG = 0x656767, T_NEST = 0x6e7374, T_SPLICE = 0x73706c, T_ROUND = 0x726e64;
 
 /** a stream per purpose: each part is hashed in turn so (a, b) never collides with (a + b) */
 export function rngFor(seed: number, ...parts: number[]): Rng {

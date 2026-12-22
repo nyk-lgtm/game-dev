@@ -54,6 +54,7 @@ const PATHS = {
   moss: `<path d="M5 19c-1-7 3.4-13.6 14.6-14.6C20 15.4 13.6 20.4 5 19z" fill="#7fd65f" stroke="#2f7a36" stroke-width="1.2" ${LINE}/><path d="M5 19C8.4 14 11.6 10.8 16 8" stroke="#2f7a36" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M8.4 9.4c1-1.6 2.6-2.8 4.6-3.4" stroke="#d8ffbc" stroke-width="1.4" fill="none" stroke-linecap="round"/>`,
   frost: `<g stroke="#5f9bd0" stroke-width="3.6" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></g><g stroke="#eafaff" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.6 4.6 12 6.6l2.4-2M9.6 19.4 12 17.4l2.4 2"/></g>`,
   spark: `<path d="M13.6 2.6 5.4 13.4h5.8l-1.4 8 8.6-11.2h-6z" fill="#ffd84a" stroke="#8a52ff" stroke-width="1.3" ${LINE}/><path d="M12.6 5.4 9 10.4" stroke="#fff8c9" stroke-width="1.4" stroke-linecap="round"/>`,
+  play: `<path d="M2.2 9.4h4.6M1.4 12.8h5M2.4 16.2h4" stroke="#fff3e6" stroke-width="1.9" ${LINE}/><circle cx="14.2" cy="12.8" r="6.6" fill="#ff9e7a" stroke="#a6432d" stroke-width="1.3"/><ellipse cx="12.4" cy="10.2" rx="2.3" ry="1.4" fill="#ffd9c6" transform="rotate(-25 12.4 10.2)"/><circle cx="14.2" cy="12.6" r="1.6" fill="#fff"/><circle cx="17.6" cy="12.6" r="1.6" fill="#fff"/><circle cx="14.8" cy="12.7" r=".8" fill="#2a1c46"/><circle cx="18.2" cy="12.7" r=".8" fill="#2a1c46"/><path d="M20.6 2.4l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" fill="#ffd257" stroke="#b97d12" stroke-width=".7" ${LINE}/>`,
 };
 
 export type IconName = keyof typeof PATHS;

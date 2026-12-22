@@ -8,7 +8,7 @@ import { Geo } from '../three/world-geo';
 import { cloudMaterial, islandMaterial, seaMaterial, skyMaterial, worldUniforms } from '../three/world-mats';
 import { AmbientList, WaterGeo, buildTile } from '../three/world-tiles';
 import { reducedFx } from '../../shared/settings';
-import { bruteGenome, canFuse, cast, reach, speedOf, type Body, type Ev, type Round, type You } from './core';
+import { TUNE, bruteGenome, canFuse, cast, reach, speedOf, type Body, type Ev, type Round, type You } from './core';
 
 const TILT = (50 * Math.PI) / 180;
 const FOV = 30;
@@ -17,6 +17,9 @@ const C = (h: number) => new THREE.Color(h);
 const GOLD = [C(0xffd257), C(0xfff1b8), C(0xffa04d)];
 const DUST = [C(0xf4e3c4), C(0xd8c19a), C(0xffffff)];
 const FUSE = [C(0xc785ff), C(0x7ef0c8), C(0xffffff), C(0xff8db2)];
+const SPRAY = [C(0xa8e6ff), C(0xffffff), C(0x6fd3ff)];
+const PETAL = [C(0xff8db2), C(0xffb0d0), C(0xffd257)];
+const PETALS = 6;
 
 interface Actor {
   rig: ReturnType<typeof buildCreature>;
@@ -98,6 +101,18 @@ export function createView(canvas: HTMLCanvasElement): ShoveView {
   halo.renderOrder = 4;
   scene.add(halo);
 
+  // bloom flowers: petals and hearts, one instance each per flower
+  const petals = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 10, 6).scale(1, 0.4, 0.62), new THREE.MeshStandardMaterial({ roughness: 0.6 }), PETALS * 3);
+  const hearts = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 12, 8).scale(1, 0.7, 1), new THREE.MeshStandardMaterial({ color: 0xffd257, roughness: 0.5, emissive: 0x6a4a00 }), 3);
+  petals.castShadow = hearts.castShadow = true;
+  petals.frustumCulled = hearts.frustumCulled = false;
+  scene.add(petals, hearts);
+  const bloomAt = new Map<string, { born: number; boing: number }>();
+  const bkey = (x: number, z: number) => `${x.toFixed(3)},${z.toFixed(3)}`;
+  const q4 = new THREE.Quaternion();
+  const e3 = new THREE.Euler();
+  const sv = new THREE.Vector3();
+
   const actors = new Map<number, Actor>();
   const spare = new Map<Genome, Actor[]>();
   let W = 1, H = 1, dist = 24, now = 0, quake = 0;
@@ -165,6 +180,14 @@ export function createView(canvas: HTMLCanvasElement): ShoveView {
     if (mine && u.air > 0) y = Math.sin(Math.PI * (1 - u.air / 0.5)) * 1.7;
     if (mine && u.under > 0) y = -0.95;
     if (mine && u.hover > 0) y = Math.min(0.55, u.hover * 1.5);
+    // a drift rises fast, hangs, then drops on its last tenth
+    if (mine && u.float > 0) y = Math.min(1.5, (TUNE.float - u.float) * 6, u.float * 15);
+    if (mine && u.curl > 0) {
+      spin = t * 16;
+      k = 0.82;
+      squash = 1.1;
+    }
+    if (mine && u.skid > 0) roll = Math.sin(t * 9) * 0.12;
     if (b.mode === 'fall') {
       y = 1.4 * b.t - 9 * b.t * b.t;
       spin = b.t * 9;
@@ -229,8 +252,24 @@ export function createView(canvas: HTMLCanvasElement): ShoveView {
         const c = e.m === 'burrower' ? DUST : [white, C(0xa8e6ff)];
         fx.emit(at(e.x, e.z, 0.1), { n: 26, shape: SHAPE.dot, colors: c, speed: [3, 6], up: 2, grav: 8, flat: 1, life: [0.35, 0.7], size: [0.14, 0.3] });
         fx.ring(at(e.x, e.z, 0.08), c[0], 2.6, 0.45);
+      } else if (e.k === 'bloom') {
+        bloomAt.set(bkey(e.x, e.z), { born: now, boing: -9 });
+        fx.emit(at(e.x, e.z, 0.2), { n: 16, shape: SHAPE.dot, colors: PETAL, speed: [1, 3], up: 2, grav: 5, life: [0.4, 0.8], size: [0.12, 0.22] });
+      } else if (e.k === 'boing') {
+        let near = '', nd = 9;
+        for (const f of s.blooms) {
+          const d = Math.hypot(f.x - e.x, f.z - e.z);
+          if (d < nd) [near, nd] = [bkey(f.x, f.z), d];
+        }
+        const b = bloomAt.get(near);
+        if (b) b.boing = now;
+        fx.ring(at(e.x, e.z, 0.1), PETAL[0], 1.1, 0.3);
+      } else if (e.k === 'bounce') {
+        fx.emit(at(e.x, e.z, 0.15), { n: 18, shape: SHAPE.dot, colors: SPRAY, speed: [2, 4], up: 2.5, grav: 8, life: [0.3, 0.6], size: [0.12, 0.24] });
       } else if (e.k === 'move') {
-        if (e.m === 'burrower') fx.emit(at(e.x, e.z, 0.05), { n: 18, shape: SHAPE.dot, colors: DUST, speed: [1, 3], up: 3, grav: 9, life: [0.3, 0.6], size: [0.12, 0.26] });
+        if (e.m === 'drifter') fx.ring(at(e.x, e.z, 0.1), C(0xc785ff), 6.4, 0.9);
+        else if (e.m === 'swimmer') fx.emit(at(e.x, e.z, 0.1), { n: 14, shape: SHAPE.dot, colors: SPRAY, speed: [1, 3], up: 2, grav: 7, life: [0.3, 0.6], size: [0.12, 0.24] });
+        else if (e.m === 'burrower') fx.emit(at(e.x, e.z, 0.05), { n: 18, shape: SHAPE.dot, colors: DUST, speed: [1, 3], up: 3, grav: 9, life: [0.3, 0.6], size: [0.12, 0.26] });
         else fx.ring(at(e.x, e.z, 0.1), C(0x7ef0c8), 1.4, 0.35);
       } else if (e.k === 'fuse') {
         give(e.id);
@@ -302,7 +341,31 @@ export function createView(canvas: HTMLCanvasElement): ShoveView {
       if (halo.instanceColor) halo.instanceColor.needsUpdate = true;
       for (const id of [...actors.keys()]) if (!seen.has(id)) give(id);
       if (speedOf(u) > 4 && u.mode === 'walk' && u.under <= 0) fx.emit(v.set(u.x, 0.35 + (u.hover > 0 ? 0.4 : 0), u.z), { n: 1, shape: SHAPE.dot, colors: [white, C(0xffe9c9)], speed: [0, 0.4], grav: 0, life: [0.2, 0.4], size: [0.2, 0.36], spread: 0.2 });
+      if (u.skid > 0 && speedOf(u) > 2) fx.emit(v.set(u.x, 0.1, u.z), { n: 2, shape: SHAPE.dot, colors: SPRAY, speed: [0.5, 1.5], up: 1.2, grav: 5, life: [0.25, 0.5], size: [0.12, 0.22], spread: 0.3 });
+      if (u.float > 0) fx.emit(v.set(u.x + Math.sin(t * 5) * 1.8, 0.3, u.z + Math.cos(t * 5) * 1.8), { n: 1, shape: SHAPE.sparkle, colors: FUSE, speed: [0.3, 0.8], grav: 0, swirl: 2, life: [0.3, 0.6], size: [0.14, 0.24] });
       if (u.under > 0) fx.emit(v.set(u.x, 0.06, u.z), { n: 2, shape: SHAPE.dot, colors: DUST, speed: [0.5, 1.5], up: 1.4, grav: 6, life: [0.25, 0.5], size: [0.14, 0.26], spread: 0.25 });
+
+      let n = 0;
+      s.blooms.forEach((f, i) => {
+        const b = bloomAt.get(bkey(f.x, f.z));
+        const age = b ? now - b.born : 1;
+        const pop = Math.min(1, age / 0.25) * (age < 0.4 ? 1 + Math.sin((age / 0.4) * Math.PI) * 0.3 : 1);
+        const bo = b && now - b.boing < 0.3 ? 1 + Math.sin(((now - b.boing) / 0.3) * Math.PI) * 0.35 : 1;
+        const k = pop * bo * Math.min(1, f.t / 0.4);
+        hearts.setMatrixAt(i, m4.compose(sv.set(f.x, 0.28, f.z), q4.identity(), v.set(k, k, k)));
+        for (let p = 0; p < PETALS; p++) {
+          const a = (p / PETALS) * Math.PI * 2 + i;
+          e3.set(0.35, a, 0, 'YXZ');
+          m4.compose(sv.set(f.x + Math.sin(a) * 0.2 * k, 0.2, f.z + Math.cos(a) * 0.2 * k), q4.setFromEuler(e3), v.set(k, k, k));
+          petals.setMatrixAt(n, m4);
+          petals.setColorAt(n++, PETAL[p % 2]);
+        }
+      });
+      petals.count = n;
+      hearts.count = s.blooms.length;
+      petals.instanceMatrix.needsUpdate = hearts.instanceMatrix.needsUpdate = true;
+      if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+      if (bloomAt.size > 8) for (const key of [...bloomAt.keys()].slice(0, 4)) bloomAt.delete(key);
 
       dots.visible = land1.visible = !!aim && aim.power > 0.12;
       if (aim && dots.visible) {

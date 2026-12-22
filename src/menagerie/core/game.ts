@@ -70,6 +70,7 @@ export function newGame(seed: number): State {
     dry: 0,
     bestiary: {},
     known: [first, second],
+    rounds: 0,
   };
 }
 
@@ -415,6 +416,7 @@ export function deserialize(str: string): State | null {
     s.bestiary &&
     typeof s.bestiary === 'object';
   if (!ok) return null;
+  if (!Number.isInteger(s.rounds) || s.rounds < 0) s.rounds = 0;
   // islands from before eggs had odds only ever hatched commons, so their next egg is a good one
   if (s.dry === undefined) {
     s.dry = TUNE.dryMax;

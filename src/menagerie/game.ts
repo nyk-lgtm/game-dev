@@ -15,6 +15,7 @@ import { centerOf, confetti, floatText, flyTo, haptic, pulse, ring, shake } from
 import { icon, starRow, TRAIT_COLOR, type IconName } from './ui/icons';
 import { Ticker } from './ui/ticker';
 import { toast } from './ui/toast';
+import { MOVE_INFO, RESULT_KEY, STARS, TEAM, TICKET_KEY, type Result } from './shove/link';
 
 export const store = makeStore('menagerie.');
 
@@ -124,8 +125,16 @@ export class Game {
   /** event time of the last tap on the island or the pen */
   tappedAt = -1e9;
   selected: number | null = null;
-  reveals: { id: number; genome: Genome; newSpecies: boolean; spliced: boolean }[] = [];
+  reveals: { id: number; genome: Genome; newSpecies: boolean; spliced: boolean; fused?: boolean }[] = [];
   spliced = new Set<number>();
+  /** eggs from a round that wait on the reward card before warming on the shore */
+  held = new Set<number>();
+  /** eggs of creatures fused in a round, revealed whatever their rarity */
+  fused = new Set<number>();
+  /** what a banked round announces once its card is put away */
+  roundEvents: GameEvent[] = [];
+  /** the next round's team, in drop-in order */
+  roundTeam: number[] = store.load<number[]>('roundTeam', []);
   splA: number | null = null;
   splB: number | null = null;
   run: X.Expedition | null = null;
@@ -171,6 +180,9 @@ export class Game {
     $('spliceBtn').onclick = () => this.openSplicer();
     $('bookBtn').onclick = () => this.openBook();
     $('expBtn').onclick = () => this.openExpedition();
+    $('playBtn').onclick = () => this.openPlay();
+    // back from the round page out of the back-forward cache: start() doesn't run again
+    addEventListener('pageshow', (e) => e.persisted && this.s && this.backFromRound());
     $('nestPill').onclick = () => {
       if (C.nestEggs(this.s).length) this.collectNest($('nestPill'));
       else toast('Nesters lay eggs here while they sit on a tile', { icon: 'nest' });
@@ -185,9 +197,26 @@ export class Game {
     if (x) this.x = x;
     $('islandName').textContent = islandName(s.seed);
     this.resize();
-    if (awaySecs > 0) this.catchUp(awaySecs);
+    const result = store.load<Result | null>(RESULT_KEY, null);
+    if (result) {
+      // the round's card says what happened, so the time spent playing passes quietly
+      this.handle(C.advance(s, awaySecs), true);
+      this.deliverAuto();
+      this.bankResult(result);
+    } else if (awaySecs > 0) this.catchUp(awaySecs);
     this.save();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  backFromRound() {
+    const result = store.load<Result | null>(RESULT_KEY, null);
+    if (this.sheetKind === 'play') this.closeSheet();
+    $('playBtn').classList.remove('going');
+    if (!result) return;
+    const now = performance.now();
+    this.handle(C.advance(this.s, Math.max(0, (now - this.last) / 1000)), true);
+    this.last = now;
+    this.bankResult(result);
   }
 
   save() {
@@ -227,6 +256,7 @@ export class Game {
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
     this.clock += Math.min(dt, 0.1);
+    for (const e of this.s.eggs) if (this.held.has(e.id)) e.hatchAt = this.s.t + dt + C.TUNE.eggHatch;
     if (dt > 60) this.catchUp(dt);
     else {
       this.handle(C.advance(this.s, dt));
@@ -255,8 +285,10 @@ export class Game {
         if (!c) continue;
         penChanged = true;
         const spliced = this.spliced.delete(c.id);
-        if (!quiet) this.world.burst(spliced ? 'splice' : 'hatch', { id: c.id }, c.genome.element);
-        if (!quiet && (e.newSpecies || spliced || C.rarityRank(C.rarityOf(c.genome)) >= 2)) this.reveals.push({ id: c.id, genome: c.genome, newSpecies: e.newSpecies, spliced });
+        const fused = this.fused.delete(c.id);
+        if (!quiet) this.world.burst(spliced || fused ? 'splice' : 'hatch', { id: c.id }, c.genome.element);
+        if (!quiet && (e.newSpecies || spliced || fused || C.rarityRank(C.rarityOf(c.genome)) >= 2))
+          this.reveals.push({ id: c.id, genome: c.genome, newSpecies: e.newSpecies, spliced, fused });
         else if (!quiet) {
           this.float(c, 'hatched!', '#ffe9c9');
           this.sfx.call(c.genome, 'hatch', { delay: 0.18, pan: this.panOf(c.id) });
@@ -279,6 +311,9 @@ export class Game {
         confetti(p.x, p.y + 20, PAL_SPLICE, 18);
         this.sfx.cue('milestone');
         haptic([20, 50, 20]);
+      } else if (e.k === 'family' && !quiet) {
+        this.sfx.cue('newFamily', { delay: 0.6 });
+        toast(`New family: ${cap(e.family)}s! Their eggs are in the shop now`, { icon: 'sparkle', tone: 'gold', ms: 3600 });
       } else if (e.k === 'nest') {
         $('eggsBtn').querySelector('.dot')!.classList.remove('hidden');
         if (!quiet) this.sfx.cue('layNest');
@@ -323,7 +358,7 @@ export class Game {
     if (this.sheetKind || this.drag || !$('reveal').classList.contains('hidden')) return;
     const live = new Set<number>();
     for (const e of this.s.eggs) {
-      if (C.inNest(e)) continue;
+      if (C.inNest(e) || this.held.has(e.id)) continue;
       live.add(e.id);
       const total = e.from === 'splice' ? C.TUNE.spliceHatch : C.TUNE.eggHatch;
       const crack = 1 - (e.hatchAt - this.s.t) / total;
@@ -367,6 +402,8 @@ export class Game {
     $('eggsBtn').querySelector('.dot')!.classList.toggle('hidden', !(nest > 0 || s.bloom >= C.eggCost(s)));
     $('spliceBtn').classList.toggle('locked', s.creatures.length < 2);
     $('expBtn').classList.toggle('locked', s.creatures.length < 3);
+    $('playBtn').classList.toggle('locked', !s.creatures.length);
+    $('playBtn').classList.toggle('nudge', s.rounds === 0 && s.creatures.length > 0 && !this.sheetKind);
     this.hint();
     if (this.sheetKind === 'eggs') this.refreshCosts();
   }
@@ -377,6 +414,7 @@ export class Game {
     const hatching = s.eggs.some((e) => !C.inNest(e));
     if (!s.creatures.length && hatching) text = 'Your first egg is hatching…';
     else if (C.penned(s).length && C.freeTiles(s).length && s.splices === 0) text = 'Drag a creature from the pen onto a tile';
+    else if (s.rounds === 0 && s.creatures.length) text = 'Tap Play: fling your creatures and win eggs';
     else if (s.creatures.length + s.eggs.filter((e) => !C.inNest(e)).length < 2)
       text = s.bloom >= C.eggCost(s) ? 'Tap Eggs and hatch a second creature' : `Gathering Bloom… a second egg costs ${C.eggCost(s)}`;
     else if (s.splices === 0 && s.creatures.length >= 2) text = 'Open Splice: the charge is full, so a mutation is certain';
@@ -557,11 +595,11 @@ export class Game {
   sync(dt: number) {
     const { s, world } = this;
     const shown = [...s.tiles.keys()].filter((i) => s.tiles[i].owned).concat(C.buyable(s));
-    world.setTiles(s.tiles, shown, 110, C.penned(s).length ? 270 : 190);
+    world.setTiles(s.tiles, shown, 110, C.penned(s).length ? 294 : 214);
     world.setCreatures(s.creatures.filter((c) => c.tile !== null).map((c) => ({ id: c.id, genome: c.genome, tile: c.tile! })));
     world.setEggs(
       s.eggs
-        .filter((e) => !C.inNest(e))
+        .filter((e) => !C.inNest(e) && !this.held.has(e.id))
         .map((e) => {
           const total = e.from === 'splice' ? C.TUNE.spliceHatch : C.TUNE.eggHatch;
           return { id: e.id, genome: e.genome, crack: Math.min(1, Math.max(0, 1 - (e.hatchAt - s.t) / total)) };
@@ -610,6 +648,7 @@ export class Game {
     clearTimeout(this.sheetTimer);
     this.unmountShowcase();
     if (this.sheetKind === 'away' && kind !== 'away') this.bloomHold = null;
+    if (this.sheetKind === 'round' && kind !== 'round') this.releaseRound();
     this.sheetKind = kind;
     body.innerHTML = html;
     body.classList.toggle('same', same);
@@ -632,6 +671,7 @@ export class Game {
       toast('The expedition waits for you', { icon: 'map' });
     }
     if (this.sheetKind === 'away') this.landAway();
+    if (this.sheetKind === 'round') this.releaseRound();
     this.sheetKind = '';
     this.unmountShowcase();
     const sheet = $('sheet');
@@ -677,7 +717,7 @@ export class Game {
 
   /** viewport point of the nursery where incubating eggs sit */
   eggSpot(): { x: number; y: number } {
-    const egg = this.s.eggs.find((e) => !C.inNest(e));
+    const egg = this.s.eggs.find((e) => !C.inNest(e) && !this.held.has(e.id));
     return (egg && this.screen({ id: egg.id })) ?? { x: innerWidth / 2, y: innerHeight * 0.62 };
   }
 
@@ -1373,6 +1413,184 @@ export class Game {
     }
   }
 
+  // ---------------------------------------------------------------- rounds
+
+  /** the next round's team: the last one picked, topped up with the rarest */
+  pickedTeam(): number[] {
+    const s = this.s;
+    const need = Math.min(TEAM, s.creatures.length);
+    const team = this.roundTeam.filter((id, i, a) => C.creatureById(s, id) && a.indexOf(id) === i).slice(0, need);
+    for (const c of this.byRarity()) if (team.length < need && !team.includes(c.id)) team.push(c.id);
+    return team;
+  }
+
+  byRarity(): Creature[] {
+    return [...this.s.creatures].sort((a, b) => C.rarityRank(C.rarityOf(b.genome)) - C.rarityRank(C.rarityOf(a.genome)) || a.id - b.id);
+  }
+
+  /** the team picker: who drops in, in what order, and the move each brings */
+  openPlay() {
+    const s = this.s;
+    if (!s.creatures.length) {
+      this.sfx.cue('error');
+      return toast('Wait for your first egg to hatch', { icon: 'egg' });
+    }
+    if (this.sheetKind !== 'play') this.roundTeam = this.pickedTeam();
+    const team = this.roundTeam;
+    const need = Math.min(TEAM, s.creatures.length);
+    const movesOf = (g: Genome) => (g.chimera ? [g.family, g.chimera] : [g.family]).map((f) => MOVE_INFO[f]);
+    const slots = Array.from({ length: need }, (_, i) => {
+      const c = team[i] !== undefined ? C.creatureById(s, team[i]) : undefined;
+      if (!c) return `<div class="slot empty"><span class="no">${i + 1}</span><span class="ph">${icon('plus')}</span><span class="mv"><small>Tap a creature below</small></span></div>`;
+      const moves = movesOf(c.genome);
+      return `<button class="slot rf-${C.rarityOf(c.genome)}" data-id="${c.id}"><span class="no">${i + 1}</span><img src="${portrait(c.genome, 52)}" alt="">
+        <span class="mv"><b>${moves.map((m) => m.name).join(' + ')}</b><small>${moves.map((m) => m.does).join('. ')}</small></span><span class="x">${icon('close')}</span></button>`;
+    }).join('');
+    const cards = this.byRarity()
+      .map((c) => {
+        const at = team.indexOf(c.id);
+        const r = C.rarityOf(c.genome);
+        return `<button class="card pick rf-${r}${at >= 0 ? ' sel' : ''}" data-id="${c.id}">${at >= 0 ? `<span class="tick">${at + 1}</span>` : ''}${pt(portrait(c.genome, 76))}
+          <div class="nm">${speciesName(s.seed, c.genome).word}</div>${rarityBadge(r)}<div class="moves">${movesOf(c.genome)
+            .map((m) => `<span>${m.name}</span>`)
+            .join('')}</div></button>`;
+      })
+      .join('');
+    const ready = team.length === need;
+    const best = store.load<number>('shoveBest', 0);
+    this.openSheet(
+      'play',
+      `${head('play', 'gold', 'Pick your team', 'Fling them in to shove the wild ones off the island.')}
+      <div class="lineup">${slots}</div>
+      <div class="tip">${icon('star')}<span>Stars at ${STARS.map((p) => p.toLocaleString('en-US')).join(', ')} points. Each star brings an egg home, and so does the creature you fuse.${best ? ` Best: <b>${best.toLocaleString('en-US')}</b>` : ''}</span></div>
+      <div class="sec">Your creatures <span class="n">${s.creatures.length}</span></div>
+      <div class="grid">${cards}</div>
+      <div class="foot"><button id="goRound" class="big gold" ${ready ? '' : 'disabled'}>${ready ? `${icon('play')}Go` : `Pick ${plural(need - team.length, 'more creature')}`}</button></div>`,
+      () => {
+        const pickOne = (id: number) => {
+          const t = this.roundTeam;
+          if (t.includes(id)) this.roundTeam = t.filter((x) => x !== id);
+          else if (t.length < need) t.push(id);
+          // a full team swaps out the last pick, so a change is one tap
+          else t[need - 1] = id;
+          store.save('roundTeam', this.roundTeam);
+          this.sfx.cue(this.roundTeam.includes(id) ? 'select' : 'deselect');
+          if (this.roundTeam.includes(id)) this.voice(id, 'tap', 0.05);
+          haptic(8);
+          this.openPlay();
+        };
+        document.querySelectorAll<HTMLElement>('#sheetBody .card[data-id], #sheetBody .slot[data-id]').forEach((el) => {
+          el.onclick = () => pickOne(Number(el.dataset.id));
+        });
+        const go = $('goRound');
+        go.onclick = () => {
+          if (go.classList.contains('charging')) return;
+          const t = C.bookRound(this.s, this.roundTeam);
+          if ('error' in t) {
+            this.sfx.cue('error');
+            return toast(t.error, { tone: 'rose' });
+          }
+          go.classList.add('charging');
+          $('playBtn').classList.add('going');
+          store.save(TICKET_KEY, t);
+          this.save();
+          this.sfx.cue('setOff');
+          haptic([10, 40, 10]);
+          setTimeout(() => location.assign('./shove.html'), reducedFx() ? 0 : 320);
+        };
+      },
+    );
+  }
+
+  /** banks a result the round page left; a stale one is just cleared */
+  bankResult(res: Result) {
+    const r = C.bankRound(this.s, res);
+    store.save(RESULT_KEY, null);
+    if (!r.ok) return;
+    for (const id of r.eggs) this.held.add(id);
+    if (r.fused !== null) this.fused.add(r.fused);
+    this.roundEvents = r.events;
+    this.save();
+    this.showRoundReward(res, r);
+  }
+
+  showRoundReward(res: Result, r: Extract<C.BankResult, { ok: true }>) {
+    const s = this.s;
+    const eggs = r.eggs.flatMap((id) => s.eggs.filter((e) => e.id === id));
+    const fused = eggs.find((e) => e.id === r.fused);
+    const wild = eggs.filter((e) => e !== fused);
+    const title = r.stars === STARS.length ? 'Perfect round!' : r.stars ? 'Round over' : 'So close';
+    const starRowHtml = STARS.map((_, i) => `<span class="rs${i < r.stars ? ' on' : ''}" style="--i:${i}">${icon(i < r.stars ? 'star' : 'starEmpty')}</span>`).join('');
+    const next = r.stars < STARS.length ? `${(STARS[r.stars] - res.score).toLocaleString('en-US')} more for the next star` : 'Every star!';
+    const stat = (ico: IconName, n: number, label: string, i: number) => `<div style="--i:${i}">${icon(ico)}<b>${n}</b>${label}</div>`;
+    const eggCards = [
+      ...wild.map((e, i) => `<div class="rw-egg" style="--i:${i}">${pt(portrait(e.genome, 64, true), true)}<div class="nm">${cap(e.genome.family)}</div></div>`),
+      ...(fused
+        ? [`<div class="rw-egg fused" style="--i:${wild.length}">${pt(portrait(fused.genome, 64))}<div class="nm">${speciesName(s.seed, fused.genome).word}</div><span class="badge mut">fused</span></div>`]
+        : []),
+    ].join('');
+    this.openSheet(
+      'round',
+      `<div class="rw">
+        <div class="rw-title">${title}</div>
+        <div class="rw-stars">${starRowHtml}</div>
+        <div class="rw-score"><b>${Math.max(0, Math.floor(res.score)).toLocaleString('en-US')}</b><span>points · ${next}</span></div>
+      </div>
+      <div class="stats">${stat('paw', res.outs, 'shoved off', 0)}${stat('sparkle', res.bestCombo, 'best combo', 1)}${stat('splice', res.fusions, res.fusions === 1 ? 'fusion' : 'fusions', 2)}</div>
+      <div class="sec">Coming home <span class="n">${plural(eggs.length, 'egg')}</span></div>
+      ${eggs.length ? `<div class="rw-eggs">${eggCards}</div>` : `<div class="tip">${icon('egg')}<span>No eggs this time. ${STARS[0].toLocaleString('en-US')} points brings the first one.</span></div>`}
+      ${fused ? `<div class="rw-call">${icon('sparkle')}<span>Your fused ${speciesName(s.seed, fused.genome).word} hatches on the island</span></div>` : ''}
+      <div class="foot btn-row"><button id="rwAgain" class="ghost">${icon('play')}Again</button><button id="rwOk" class="big" style="flex:1.7">${eggs.length ? 'Collect' : 'Back to the island'}</button></div>`,
+      () => {
+        if (r.stars) this.sfx.cue('finish', { delay: 0.2 });
+        document.querySelectorAll<HTMLElement>('#sheetBody .rs.on').forEach((el, i) => {
+          setTimeout(() => {
+            if (this.sheetKind !== 'round') return;
+            const p = centerOf(el);
+            this.sfx.cue('star', { n: i + 1 });
+            confetti(p.x, p.y, PAL_GOLD, i === STARS.length - 1 ? 28 : 12);
+            haptic(15);
+          }, 450 + i * 380);
+        });
+        $('rwOk').onclick = () => this.collectRound(r);
+        $('rwAgain').onclick = () => {
+          this.collectRound(r);
+          setTimeout(() => !this.sheetKind && this.openPlay(), reducedFx() ? 0 : 900);
+        };
+      },
+    );
+  }
+
+  /** the reward card's eggs start warming on the shore, however the card was put away */
+  releaseRound() {
+    for (const e of this.s.eggs) if (this.held.delete(e.id)) e.hatchAt = this.s.t + C.TUNE.eggHatch;
+    this.save();
+    const ev = this.roundEvents;
+    this.roundEvents = [];
+    this.handle(ev);
+  }
+
+  /** the round's eggs fly from the card to the shore */
+  collectRound(r: Extract<C.BankResult, { ok: true }>) {
+    const from = [...document.querySelectorAll<HTMLElement>('#sheetBody .rw-egg')].map((el) => centerOf(el));
+    this.closeSheet();
+    if (!r.eggs.length) return;
+    this.sync(0);
+    const to = this.eggSpot();
+    from.forEach((p, i) =>
+      flyTo(p.x, p.y, to, icon('egg'), 1, () => {
+        this.sfx.cue('eggLand');
+        if (i === from.length - 1) {
+          confetti(to.x, to.y, PAL_GOLD, 16);
+          ring(to.x, to.y, '#ffe9c9', 130);
+        }
+      }),
+    );
+    this.sfx.cue('buyEgg');
+    toast(`${plural(r.eggs.length, 'egg')} warming on the shore`, { icon: 'egg', tone: 'gold' });
+    haptic([15, 40, 25]);
+  }
+
   // ---------------------------------------------------------------- reveal
 
   showReveal() {
@@ -1391,7 +1609,11 @@ export class Game {
     const where = tile
       ? `${icon(tile.biome === 'plain' ? 'meadow' : (tile.biome as Element))}Settled on ${tile.biome === 'ember' ? 'an' : 'a'} ${tile.biome === 'plain' ? 'meadow' : tile.biome} tile`
       : `${icon('paw')}Resting in the pen: drag it onto a tile`;
-    const kicker = next.newSpecies ? `${icon('sparkle')}New species` : `${icon('star')}Another of its kind`;
+    const kicker = next.fused
+      ? `${icon('play')}Home from the round${next.newSpecies ? ' · new species' : ''}`
+      : next.newSpecies
+        ? `${icon('sparkle')}New species`
+        : `${icon('star')}Another of its kind`;
     el.innerHTML = `<div class="rv rv-${r}">
       <div class="rv-dim"></div>
       <div class="rv-rays"></div>${big ? '<div class="rv-rays rv-rays2"></div>' : ''}

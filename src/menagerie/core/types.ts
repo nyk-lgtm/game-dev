@@ -73,7 +73,7 @@ export interface Egg {
   /** sim seconds when it hatches */
   hatchAt: number;
   /** where it came from, for the hatch card */
-  from: 'shop' | 'nest' | 'splice' | 'visitor';
+  from: 'shop' | 'nest' | 'splice' | 'visitor' | 'round';
 }
 
 export interface BestiaryEntry {
@@ -113,6 +113,8 @@ export interface State {
   bestiary: Record<string, BestiaryEntry>;
   /** families the player can buy eggs of */
   known: Family[];
+  /** rounds banked so far; a round's ticket carries it so only its own result counts */
+  rounds: number;
 }
 
 /** what the page animates and lists on the return card; produced by core's advance and actions */
@@ -121,4 +123,5 @@ export type GameEvent =
   | { k: 'nest'; t: number; egg: number }
   | { k: 'splice'; t: number; egg: number; mutated: boolean; newSpecies: boolean; key: string; rarity: Rarity }
   | { k: 'star'; t: number; key: string; stars: number }
-  | { k: 'milestone'; t: number; family: Family; count: number };
+  | { k: 'milestone'; t: number; family: Family; count: number }
+  | { k: 'family'; t: number; family: Family };

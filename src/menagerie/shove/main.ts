@@ -2,6 +2,7 @@ import '@fontsource/fredoka/latin-500.css';
 import '@fontsource/fredoka/latin-600.css';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
+import { dailySeed, enterDaily, leaveDaily, prettyDay, recordDaily, todayKey, wantsDaily } from '../../shared/daily';
 import { installErrorOverlay } from '../../shared/debug';
 import { randomSeed } from '../../shared/rng';
 import { reducedFx } from '../../shared/settings';
@@ -11,24 +12,41 @@ import type { Genome } from '../core';
 import { speciesName } from '../core/names';
 import { portrait } from '../three/creature';
 import { floatText, haptic, pulse } from '../ui/fx';
-import { HZ, LIVES, MOVERS, ROUND, canLaunch, fuseNeed, fuseReady, launch, move, movesOf, newRound, starter, step, type Ev, type Mover, type Round } from './core';
+import { HZ, MOVERS, ROUND, canLaunch, dailyTeam, fuseNeed, fuseReady, launch, move, movesOf, newRound, starter, starterTeam, step, tapsOf, type Ev, type Mover, type Round } from './core';
+import { MOVE_INFO, RESULT_KEY, STARS, TICKET_KEY, starsFor, type Result, type Ticket } from './link';
 import { createView, type Aim } from './view';
 
 installErrorOverlay();
 
 const $ = (id: string) => document.getElementById(id)!;
-const store = makeStore('menagerie');
+const store = makeStore('menagerie.');
+const dailyStore = makeStore('menagerie.shove.');
 const sfx = new Sound();
 sfx.attach();
 const canvas = $('board') as HTMLCanvasElement;
 const view = createView(canvas);
 
-const MOVES: Record<Mover, { name: string; does: string; icon: string }> = {
-  hopper: { name: 'Leap', does: 'Jump over them and slam', icon: 'M4 17c2-9 7-12 9-12s5 3 7 12M9 20h8' },
-  glider: { name: 'Swoop', does: 'Bank onto the nearest, even over the drop', icon: 'M3 9c5-3 8 0 9 5 1-5 4-8 9-5-3 1-5 4-9 10C8 13 6 10 3 9z' },
-  burrower: { name: 'Dig', does: 'Pass under and burst up', icon: 'M3 12h5m8 0h5M8 12c0 6 8 6 8 0M12 9V3m-3 3 3-3 3 3' },
-  stalker: { name: 'Pounce', does: 'Dash again at the nearest', icon: 'M4 12h11m-4-5 5 5-5 5M19 5v14' },
+const ICONS: Record<Mover, string> = {
+  hopper: 'M4 17c2-9 7-12 9-12s5 3 7 12M9 20h8',
+  glider: 'M3 9c5-3 8 0 9 5 1-5 4-8 9-5-3 1-5 4-9 10C8 13 6 10 3 9z',
+  burrower: 'M3 12h5m8 0h5M8 12c0 6 8 6 8 0M12 9V3m-3 3 3-3 3 3',
+  stalker: 'M4 12h11m-4-5 5 5-5 5M19 5v14',
+  crawler: 'M13 12a1.5 1.5 0 1 1-1.5-1.5A3.5 3.5 0 1 1 8 14a5.5 5.5 0 1 1 5.5 3.5',
+  swimmer: 'M3 9c3-3 6 3 9 0s6-3 9 0M3 15c3-3 6 3 9 0s6-3 9 0',
+  bloomer: 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6',
+  drifter: 'M12 21V10m-4 4 4-4 4 4M6 6c3-3 9-3 12 0',
 };
+const MOVES = Object.fromEntries(MOVERS.map((m) => [m, { ...MOVE_INFO[m], icon: ICONS[m] }])) as Record<Mover, { name: string; does: string; icon: string }>;
+
+const q = new URLSearchParams(location.search);
+type Mode = { k: 'ticket'; t: Ticket } | { k: 'daily'; day: string } | { k: 'practice' };
+function modeNow(): Mode {
+  if (wantsDaily()) return { k: 'daily', day: todayKey() };
+  const t = store.load<Ticket | null>(TICKET_KEY, null);
+  return t && Array.isArray(t.genomes) && t.genomes.length && !q.get('seed') ? { k: 'ticket', t } : { k: 'practice' };
+}
+let mode: Mode = modeNow();
+const nameSeed = mode.k === 'ticket' && typeof mode.t.names === 'number' ? mode.t.names : 77;
 
 /** css px of pull for a full launch */
 const PULL = 120;
@@ -42,15 +60,19 @@ let pick: Mover = store.load<Mover>('shovePick', 'hopper');
 let freeze = 0;
 let debt = 0;
 let last = 0;
-let shownLives = LIVES;
+let shownLives = -1;
 let taught = store.load('shoveTaught', 0);
 
 function begin(seed = randomSeed()) {
-  s = newRound(seed, starter(pick));
+  if (mode.k === 'ticket') s = newRound(mode.t.seed, mode.t.genomes);
+  else if (mode.k === 'daily') {
+    const ds = dailySeed('menagerie-shove', mode.day);
+    s = newRound(ds, dailyTeam(ds));
+  } else s = newRound(seed, starterTeam(pick));
   view.start(s);
   aim = grab = null;
   freeze = debt = 0;
-  shownLives = LIVES;
+  shownLives = s.you.lives;
   $('end').classList.add('hidden');
   $('hud').classList.remove('hidden');
   drawMoves();
@@ -61,12 +83,18 @@ function begin(seed = randomSeed()) {
 const chip = (m: Mover) => `<svg viewBox="0 0 24 24"><path d="${MOVES[m].icon}"/></svg><b>${MOVES[m].name}</b>`;
 
 function drawMoves() {
-  const ms = movesOf(s.you.genome);
-  $('moves').innerHTML = ms.map((m, i) => `<span class="mv" data-i="${i}">${chip(m)}</span>`).join('');
+  const ms = tapsOf(s.you.genome);
+  // an epic one's second go at a move shows as a small ×2 chip, not a whole new chip
+  const one = movesOf(s.you.genome).length;
+  $('moves').innerHTML = ms.slice(0, one).map((m, i) => `<span class="mv" data-i="${i}">${chip(m)}${ms.length > one ? '<em>×2</em>' : ''}</span>`).join('');
 }
 
+/** the team waiting their turn, in place of hearts: the one playing is ringed, the fallen are faded */
 function drawHearts() {
-  $('hearts').innerHTML = Array.from({ length: LIVES }, (_, i) => `<i class="${i < s.you.lives ? 'on' : ''}"></i>`).join('');
+  const lost = s.team.length - s.you.lives;
+  $('hearts').innerHTML = s.team
+    .map((g, i) => `<i class="${i < lost ? 'out' : i === s.member ? 'on' : ''}"><img src="${portrait(i === s.member ? s.you.genome : g, 64)}" alt=""></i>`)
+    .join('');
 }
 
 /** the ghost thumb, then one line about the tap, each only until it has been done */
@@ -126,9 +154,17 @@ function onEvent(e: Ev) {
     const ms = movesOf(g);
     flash(ms.length > 1 ? `Fused! ${ms.map((m) => MOVES[m].name).join(' + ')}: tap twice` : 'Fused!');
     drawMoves();
+    drawHearts();
   } else if (e.k === 'slam') sfx.cue('slam');
-  else if (e.k === 'move') {
-    sfx.cue('pick');
+  else if (e.k === 'bloom') sfx.cue('bloomLand');
+  else if (e.k === 'boing') {
+    sfx.cue('bonk', { n: e.mine ? 0.1 : 0.5 });
+    haptic(12);
+  } else if (e.k === 'bounce') {
+    sfx.cue('bonk', { n: 0.3 });
+    view.shake(0.06);
+  } else if (e.k === 'move') {
+    sfx.cue(e.m === 'drifter' ? 'inhale' : e.m === 'crawler' ? 'charge' : 'pick');
     if (taught < 1) store.save('shoveTaught', ++taught);
   } else if (e.k === 'warn') sfx.cue('wobble');
   else if (e.k === 'crumble') {
@@ -138,9 +174,15 @@ function onEvent(e: Ev) {
     flash('A big one!');
     sfx.cue('setOff');
   } else if (e.k === 'fell') {
-    sfx.cue('setback');
+    sfx.cue(e.saved ? 'boon' : 'setback');
     sfx.call(g, 'lift');
     haptic([40, 40, 40]);
+    if (e.saved) flash('Hardy! It climbs back');
+  } else if (e.k === 'back' && e.next) {
+    sfx.cue('welcome');
+    flash(`${speciesName(nameSeed, s.you.genome).word} drops in`);
+    drawMoves();
+    drawHearts();
   } else if (e.k === 'over') setTimeout(finish, e.won ? 500 : 900, e.won);
 }
 
@@ -157,23 +199,51 @@ function flash(text: string) {
 }
 
 function finish(won: boolean) {
-  const best = store.load('shoveBest', 0);
-  const isBest = s.score > best;
-  if (isBest) store.save('shoveBest', s.score);
   sfx.cue(won ? 'finish' : 'limp');
-  const g: Genome = s.you.genome;
-  const nm = speciesName(77, g);
+  const stars = starsFor(s.score);
+  let best = store.load('shoveBest', 0);
+  let note = '';
+  if (mode.k === 'daily') {
+    const r = recordDaily(dailyStore, s.score, `${s.score}`, mode.day);
+    note = r.improved ? `Today's best` : `Today's best ${r.best.score}`;
+  } else {
+    if (s.score > best) store.save('shoveBest', s.score);
+    note = s.score > best ? 'New best' : `Best ${best}`;
+    best = Math.max(best, s.score);
+  }
+  if (mode.k === 'ticket') {
+    const res: Result = { n: mode.t.n, score: s.score, stars, outs: s.outs, fusions: s.fusions, bestCombo: s.bestCombo, fused: s.fused, met: [...s.met] };
+    store.save(RESULT_KEY, res);
+    store.save(TICKET_KEY, null);
+  }
+  const g: Genome = s.fused ?? s.you.genome;
+  const nm = speciesName(nameSeed, g);
+  const pays =
+    mode.k === 'ticket'
+      ? `<p class="pays">${
+          stars || s.fused
+            ? `${[stars ? `${stars} ${stars === 1 ? 'egg' : 'eggs'}` : '', s.fused ? 'the fused one, as an egg' : ''].filter(Boolean).join(' + ')}: waiting at home`
+            : `No eggs this time: ${STARS[0]} points earns one`
+        }</p>`
+      : mode.k === 'daily'
+        ? `<p class="pays">${prettyDay(mode.day)}: one team for everyone, all day</p>`
+        : '';
+  const picker =
+    mode.k === 'practice'
+      ? `<div class="who">${MOVERS.map((m) => `<button data-m="${m}" class="${m === pick ? 'sel' : ''}"><img src="${portrait(starter(m), 72)}" alt=""><b>${MOVES[m].name}</b></button>`).join('')}</div><p id="does">${MOVES[pick].does}</p>`
+      : '';
   $('hud').classList.add('hidden');
   $('end').innerHTML = `<div class="card">
     <h1>${won ? 'Time!' : 'Splash!'}</h1>
-    <div class="pts"><b>${s.score}</b><span>${isBest ? 'New best' : `Best ${best}`}</span></div>
-    <div class="me"><img src="${portrait(g, 120)}" alt=""><div><b>${nm.word}</b><span>${movesOf(g).map((m) => MOVES[m].name).join(' + ')}</span></div></div>
+    <div class="stars" aria-label="${stars} of 3 stars">${[0, 1, 2].map((i) => `<i class="${i < stars ? 'on' : ''}" style="--d:${0.25 + i * 0.22}s"></i>`).join('')}</div>
+    <div class="pts"><b>${s.score}</b><span>${note}</span></div>
+    ${s.fused ? `<div class="me"><img src="${portrait(g, 120)}" alt=""><div><b>${nm.word}</b><span>${movesOf(g).map((m) => MOVES[m].name).join(' + ')}</span></div></div>` : ''}
     <div class="facts"><span><b>${s.outs}</b>shoved off</span><span><b>×${s.bestCombo}</b>best combo</span><span><b>${s.fusions}</b>${s.fusions === 1 ? 'fusion' : 'fusions'}</span></div>
-    <div class="who">${MOVERS.map((m) => `<button data-m="${m}" class="${m === pick ? 'sel' : ''}"><img src="${portrait(starter(m), 72)}" alt=""><b>${MOVES[m].name}</b></button>`).join('')}</div>
-    <p id="does">${MOVES[pick].does}</p>
-    <button id="again" class="big">Again</button>
+    ${pays}${picker}
+    ${mode.k === 'ticket' ? '<button id="home" class="big">Home</button>' : `<button id="again" class="big">Again</button><button id="home" class="ghost">Home</button>`}
   </div>`;
   $('end').classList.remove('hidden');
+  if (stars) [0, 1, 2].slice(0, stars).forEach((i) => sfx.cue('star', { delay: 0.3 + i * 0.22 }));
   document.querySelectorAll<HTMLElement>('#end [data-m]').forEach((el) => {
     el.onclick = () => {
       pick = el.dataset.m as Mover;
@@ -183,7 +253,13 @@ function finish(won: boolean) {
       sfx.cue('select');
     };
   });
-  $('again').onclick = () => begin();
+  const again = document.getElementById('again');
+  if (again) again.onclick = () => begin();
+  $('home').onclick = () => {
+    sfx.cue('home');
+    if (mode.k === 'daily') leaveDaily();
+    location.assign('./');
+  };
 }
 
 // ---------------------------------------------------------------- touch
@@ -256,7 +332,7 @@ function hud() {
 
 addEventListener('resize', () => view.resize());
 view.resize();
-const q = new URLSearchParams(location.search);
+if (mode.k === 'daily') enterDaily();
 begin(q.get('seed') ? Number(q.get('seed')) >>> 0 : undefined);
 requestAnimationFrame((t) => {
   last = t / 1000;

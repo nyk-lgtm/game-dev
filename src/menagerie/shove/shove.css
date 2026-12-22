@@ -4,9 +4,11 @@
 #score { justify-self: start; font: 600 36px/1 var(--display); text-shadow: 0 3px 0 rgba(42, 28, 70, 0.45), 0 0 14px rgba(42, 28, 70, 0.35); }
 #clock { min-width: 62px; padding: 8px 12px; border-radius: 20px; background: var(--glass); box-shadow: var(--glass-edge); font: 600 25px/1 var(--display); text-align: center; font-variant-numeric: tabular-nums; }
 #clock.low { color: var(--rose); }
-#hearts { justify-self: end; display: flex; gap: 5px; }
-#hearts i { width: 25px; height: 23px; background: rgba(42, 28, 70, 0.45); clip-path: path('M12.5 23C3 16 0 11.500 0 7a6.500 6.500 0 0 1 12.500-3A6.500 6.500 0 0 1 25 7c0 4.500-3 9-12.500 16z'); }
-#hearts i.on { background: linear-gradient(180deg, #ff9fb4, #ff5b7d); }
+#hearts { justify-self: end; display: flex; gap: 4px; }
+#hearts i { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--glass); box-shadow: var(--glass-edge); transition: transform 0.2s, opacity 0.2s; }
+#hearts img { width: 40px; height: 40px; margin-top: -4px; }
+#hearts i.on { transform: scale(1.14); box-shadow: 0 0 0 3px var(--mint), var(--glass-edge); }
+#hearts i.out { opacity: 0.35; filter: grayscale(1); transform: scale(0.85); }
 #flash, #coach { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88%; text-align: center; font: 600 20px/1.2 var(--display); text-shadow: 0 2px 0 rgba(42, 28, 70, 0.55), 0 0 12px rgba(42, 28, 70, 0.5); }
 #flash { top: 88px; font-size: 24px; color: #fff3cf; animation: flash-in 0.35s var(--spring); }
 @keyframes flash-in { from { transform: translateX(-50%) scale(0.6); opacity: 0; } }
@@ -17,6 +19,7 @@
 .mv svg { width: 24px; height: 24px; fill: none; stroke: var(--mint); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .mv b { font-weight: 600; }
 .mv.used { opacity: 0.4; transform: scale(0.92); }
+.mv em { margin-left: -2px; color: var(--gold); font: 600 13px/1 var(--display); font-style: normal; }
 #fuse { position: relative; flex: 0 1 124px; height: 48px; border-radius: 24px; overflow: hidden; background: var(--glass); box-shadow: var(--glass-edge); display: grid; place-items: center; font: 600 15px/1 var(--display); }
 #fuse::before { content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--f, 0)); background: linear-gradient(90deg, #8a5be0, #c785ff); transition: transform 0.25s; }
 #fuse span { position: relative; }
@@ -45,6 +48,13 @@
 .who b { display: block; font: 600 13.5px/1 var(--display); }
 #does { min-height: 20px; margin: 9px 0 12px; color: var(--muted); font: 500 15px/1.3 var(--display); }
 #again { width: 100%; height: 60px; border: 0; border-radius: 20px; background: linear-gradient(180deg, #ffd0a8, #ff9f73); box-shadow: 0 5px 0 #c9683f; color: var(--accent-ink); font: 600 23px/1 var(--display); }
-#again:active { transform: translateY(3px); box-shadow: 0 2px 0 #c9683f; }
+#again:active, #end #home.big:active { transform: translateY(3px); box-shadow: 0 2px 0 #c9683f; }
+#end #home.big { width: 100%; height: 60px; border: 0; border-radius: 20px; background: linear-gradient(180deg, #ffd0a8, #ff9f73); box-shadow: 0 5px 0 #c9683f; color: var(--accent-ink); font: 600 23px/1 var(--display); }
+#end #home.ghost { width: 100%; height: 48px; margin-top: 10px; border: 0; border-radius: 16px; background: rgba(0, 0, 0, 0.2); color: var(--text); font: 600 18px/1 var(--display); }
+#end .stars { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+#end .stars i { width: 38px; height: 36px; background: rgba(0, 0, 0, 0.3); clip-path: polygon(50% 0, 62% 35%, 100% 38%, 70% 61%, 80% 100%, 50% 78%, 20% 100%, 30% 61%, 0 38%, 38% 35%); }
+#end .stars i.on { background: linear-gradient(180deg, #fff1b8, #ffd257 55%, #ffa04d); animation: star-in 0.45s var(--spring) var(--d) backwards; }
+@keyframes star-in { from { transform: scale(0) rotate(-40deg); } }
+#end .pays { margin: 12px 0 14px; color: var(--mint); font: 500 15px/1.35 var(--display); }
 @media (max-height: 680px) { .me img { width: 76px; height: 76px; } .pts b { font-size: 44px; } }
-@media (prefers-reduced-motion: reduce) { #fuse.full, #flash, #end .card { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #fuse.full, #flash, #end .card, #end .stars i.on { animation: none; } }
