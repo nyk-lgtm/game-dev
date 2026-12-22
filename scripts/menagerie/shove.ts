@@ -1,5 +1,5 @@
 // a bot that aims at whoever is nearest a drop: npx vite-node scripts/menagerie/shove.ts [rounds]
-import { HZ, MOVERS, canLaunch, launch, move, newRound, onGround, reach, speedOf, starter, step, tapsOf, type Mover, type Round } from '../../src/menagerie/shove/core';
+import { HZ, MOVERS, TUNE, canLaunch, launch, move, newRound, onGround, reach, speedOf, starter, step, tapsOf, type Mover, type Round } from '../../src/menagerie/shove/core';
 import { rngFor, type Genome } from '../../src/menagerie/core';
 import { starsFor } from '../../src/menagerie/shove/link';
 
@@ -61,6 +61,12 @@ export function playBot(seed: number, f: Mover, k: Skill, team?: Genome[]): { s:
     s.ev.length = 0;
   }
   return { s, firstOut, firstFuse, fell, why };
+}
+
+// TUNE=digF:9,pull:16 tries other numbers
+for (const kv of process.env.TUNE?.split(',') ?? []) {
+  const [k, v] = kv.split(':');
+  if (k in TUNE && !Array.isArray(TUNE[k as keyof typeof TUNE])) (TUNE as Record<string, unknown>)[k] = Number(v);
 }
 
 if (!process.env.VITEST) {

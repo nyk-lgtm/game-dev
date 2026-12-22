@@ -44,8 +44,17 @@ export const TUNE = {
   bloom: 4,
   bloomR: 0.42,
   bloomKick: 4.5,
-  float: 1,
-  pull: 13,
+  float: 0.8,
+  pull: 16,
+  /** slam radius and force of each move that lands one */
+  leapR: 2,
+  leapF: 10,
+  dig: 0.6,
+  digV: 6,
+  digR: 1.4,
+  digF: 10,
+  driftR: 2.2,
+  driftF: 10.5,
   /** per tier of each gene */
   swift: 0.06,
   strong: 0.12,
@@ -355,8 +364,8 @@ export function move(s: Round): Mover | null {
     toward(9, nearest(s, 6));
     u.hover = 1;
   } else if (m === 'burrower') {
-    toward(6, nearest(s, 5));
-    u.under = 0.6;
+    toward(TUNE.digV, nearest(s, 5));
+    u.under = TUNE.dig;
   } else if (m === 'stalker') {
     const b = nearest(s, 6);
     const d = b ? Math.hypot(b.x - u.x, b.z - u.z) : 1.5;
@@ -625,16 +634,16 @@ export function step(s: Round): void {
     if (u.air > 0) {
       u.air -= DT;
       if (u.air <= 0) {
-        if (onGround(s, u.x, u.z)) slam(s, 'hopper', 2, 10);
+        if (onGround(s, u.x, u.z)) slam(s, 'hopper', TUNE.leapR, TUNE.leapF);
         u.vx *= 0.35;
         u.vz *= 0.35;
       }
     } else if (u.under > 0) {
       u.under -= DT;
       const below = s.foes.some((b) => live(b) && Math.hypot(b.x - u.x, b.z - u.z) < 0.5);
-      if (u.under <= 0 || (below && u.under < 0.5)) {
+      if (u.under <= 0 || (below && u.under < TUNE.dig - 0.1)) {
         u.under = 0;
-        slam(s, 'burrower', 1.4, 10);
+        slam(s, 'burrower', TUNE.digR, TUNE.digF);
         u.vx = u.vz = 0;
       }
     } else if (u.float > 0) {
@@ -652,7 +661,7 @@ export function step(s: Round): void {
       slow(u, 6, DT);
       if (u.float <= 0) {
         if (onGround(s, u.x, u.z)) {
-          slam(s, 'drifter', 2.2, 10.5);
+          slam(s, 'drifter', TUNE.driftR, TUNE.driftF);
           u.vx = u.vz = 0;
         } else u.float = 0.05;
       }
